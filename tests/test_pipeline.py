@@ -6,8 +6,8 @@ from pathlib import Path
 import joblib
 import pytest
 
-from windup_gate.data import load_splits
 from windup_gate.cli import main
+from windup_gate.data import load_splits
 from windup_gate.evaluation import evaluate
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.training import train
@@ -67,8 +67,9 @@ def test_loader_rejects_missing_and_invalid_models(tmp_path):
 
 
 def run_cli(*args):
-    return subprocess.run([sys.executable, "-m", "windup_gate", *map(str, args)],
-                          text=True, capture_output=True)
+    return subprocess.run(
+        [sys.executable, "-m", "windup_gate", *map(str, args)], text=True, capture_output=True
+    )
 
 
 def test_cli_train_analyze_and_evaluate_in_new_process(tmp_path):
@@ -106,8 +107,20 @@ def test_cli_json_and_errors_in_process(artifact, tmp_path, capsys):
     assert main(["analyze", "Przetłumacz ten list", "--model", str(artifact)]) == 0
     assert json.loads(capsys.readouterr().out)["prediction"]["label"] == "translate"
     report_file = tmp_path / "report.json"
-    assert main(["evaluate", "--data", str(DATA), "--model", str(artifact),
-                 "--output", str(report_file)]) == 0
+    assert (
+        main(
+            [
+                "evaluate",
+                "--data",
+                str(DATA),
+                "--model",
+                str(artifact),
+                "--output",
+                str(report_file),
+            ]
+        )
+        == 0
+    )
     assert json.loads(capsys.readouterr().out) == json.loads(report_file.read_text())
     assert main(["analyze", "text", "--model", str(tmp_path / "absent")]) == 0
     output = capsys.readouterr()
@@ -129,9 +142,17 @@ def test_training_never_overwrites_an_existing_artifact(artifact):
     assert artifact.read_bytes() == before
 
 
-@pytest.mark.parametrize("mutation", [
-    "metadata", "version", "model_version", "labels", "vectorizer", "classifier",
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "metadata",
+        "version",
+        "model_version",
+        "labels",
+        "vectorizer",
+        "classifier",
+    ],
+)
 def test_invalid_artifact_structure_is_rejected(artifact, mutation):
     payload = joblib.load(artifact)
     if mutation == "metadata":
