@@ -13,22 +13,17 @@ Aktualizacja: 2026-10-09 (Asia/Tokyo). Źródło prawdy o statusie i właścicie
 
 ## W toku
 
-| ID | Zadanie | Właściciel | Zakres | Warunek ukończenia |
-|---|---|---|---|---|
-| WG-001 | Środowisko i szkielet | Codex | `pyproject.toml`, `.gitignore`, `README.md` | Instalacja i CLI działają |
-| WG-002 | Dane demonstracyjne i walidator podziału | Codex | `data/demo/`, `src/windup_gate/data.py`, `docs/taxonomy.md` | Brak przecieków ID, grup i tekstów; dane oznaczone jako syntetyczne |
-| WG-003 | Trening, zapis, odczyt klasyfikatora | Codex | `src/windup_gate/training.py`, `src/windup_gate/specialists/intent.py` | TF-IDF + regresja logistyczna, odtwarzalny artefakt |
-| WG-004 | Routing i CLI z fallbackiem | Codex | `src/windup_gate/types.py`, `policy.py`, `gate.py`, `cli.py`, `tests/` | Testy pustych, niepewnych i nieznanych wejść; zachowany oryginał |
-| WG-005 | Raport demonstracyjny | Codex | `src/windup_gate/evaluation.py`, `reports/` | Macro-F1, coverage, poprawność zaakceptowanych predykcji; bez deklaracji jakości produkcyjnej |
+Brak. Pierwszy zakres Codex został ukończony; nie ma aktywnej rezerwacji plików.
 
 ## Gotowe do wzięcia
 
-Zadania poniżej staną się gotowe po zakończeniu WG-001–005. OpenCode nie ma jeszcze przypisanego zadania.
+Zadania poniżej można przejąć. OpenCode nie ma jeszcze przypisanego zadania.
+WG-006 jest dobrym pierwszym zadaniem implementacyjnym; WG-008 jest najważniejsze dla jakości modelu.
 
 | ID | Zadanie | Właściciel | Zakres | Zależność / odbiór |
 |---|---|---|---|---|
-| WG-006 | Detektor języka i lokalny handler | — | `specialists/language.py`, `handlers/`, nowe testy | WG-004; jawne `target_text`, brak automatycznego pobierania przy predykcji, test braku wag |
-| WG-007 | Baseline regułowy | — | `baselines.py`, nowe testy | WG-005; ten sam zbiór i metryki, bez strojenia na teście |
+| WG-006 | Detektor języka i lokalny handler | — | `specialists/language.py`, `handlers/`, `gate.py`, `types.py`, `cli.py`, nowe testy | WG-004 ukończone; szczegóły: `docs/opencode-handoff.md` |
+| WG-007 | Baseline regułowy | — | `baselines.py`, `evaluation.py`, nowe testy | WG-005 ukończone; ten sam zbiór i metryki, bez strojenia na teście |
 | WG-008 | Rozbudowa danych i przegląd etykiet | — | `data/curated/`, `docs/dataset-card.md` | WG-002; pochodzenie, grupowanie parafraz, osobny odłożony test |
 | WG-009 | Notatnik „jak działa nasz klasyfikator” | — | `docs/learning-notes.md` | WG-003; cechy, wagi, trening i predykcja na przykładzie |
 
@@ -51,8 +46,20 @@ Brak.
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
 | WG-000 | Plan nauki i wdrożenia | Codex | `plans/windup-gate-plan.md` |
+| WG-001 | Środowisko i szkielet | Codex | `uv sync --locked`, CLI w nowym procesie, `uv build` — OK |
+| WG-002 | Dane demo i walidator podziałów | Codex | 100 syntetycznych rekordów 60/20/20; `pytest tests/test_data.py` — 10 testów OK |
+| WG-003 | Trening, zapis i odczyt klasyfikatora | Codex | `windup-gate train`; round-trip i brak dopasowania cech na walidacji/teście sprawdzone testami |
+| WG-004 | Routing i CLI z fallbackiem | Codex | 46 testów OK, pokrycie 98,94%; Ruff i Pyright OK; `assist`/`fallback`, bez lokalnego wykonania |
+| WG-005 | Raport demonstracyjny | Codex | `reports/demo-validation.md` i JSON; 20 przykładów walidacyjnych, jawne błędy; test modelu nadal odłożony |
 
 ## Blokady
 
 - Brak rzeczywistych danych użytkownika. Przykłady demo są syntetyczne i służą uruchomieniu procesu.
 - Do czasu WG-006 żadna ścieżka nie wykonuje lokalnej identyfikacji języka.
+- Model demo nie spełnia docelowej jakości: macro-F1 0,6976, zaakceptowane 2/20, poprawne 1/2. Wysokie score może być błędne.
+
+## Historia przekazania
+
+- 2026-10-09: Codex rozpoczął i ukończył WG-001–005 na gałęzi `main`.
+- Commity lokalne: `902ab2e` i `ff1259a` — testy RED; `30fa005` — działający prototyp GREEN.
+- Repozytorium jest lokalne; nie skonfigurowano zdalnego repo ani nie wykonano push.

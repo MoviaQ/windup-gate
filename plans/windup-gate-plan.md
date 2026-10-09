@@ -1,8 +1,29 @@
 # WindUp Gate — plan nauki i wdrożenia
 
 Data: 8 października 2026 r.  
-Status: plan do realizacji; implementacja jeszcze nie rozpoczęta.  
+Status: implementacja rozpoczęta 9 października 2026 r.; postęp poniżej.
+
 Charakter: projekt hobbystyczny, edukacyjny i potencjalnie open source.
+
+## Postęp implementacji — 2026-10-09
+
+Aktualne zadania i właściciele: [KANBAN.md](../KANBAN.md). Instrukcja uruchomienia:
+[README.md](../README.md). Plan pozostaje kierunkiem rozwoju; prototyp nie oznacza
+ukończenia całego MVP ani osiągnięcia docelowej jakości.
+
+| Etap | Stan techniczny |
+|---|---|
+| 0 | Środowisko, repozytorium lokalne, pakiet i CLI gotowe; nauka użytkownika pozostaje osobną ścieżką |
+| 1 | Taksonomia i 100 przykładów syntetycznych demo; docelowe dane nadal do zebrania |
+| 2 | TF-IDF + regresja logistyczna, zapis/odczyt; baseline większościowy gotowy, regułowy do zrobienia |
+| 3 | Progi i fallback działają; bez kalibracji i niezawodnego rozpoznawania nieznanych zadań |
+| 4 | Wspólny kontrakt gotowy; detektor języka i lokalny handler do zrobienia (WG-006) |
+| 5 | CLI `train`, `analyze`, `evaluate` działa; obsługuje `assist` i `fallback`, jeszcze bez `local` |
+| 6 | Raport walidacji demo gotowy; cele jakości, wydajność i końcowy test pozostają otwarte |
+
+Zmiana organizacyjna: wspólne CLI zastępuje osobne skrypty treningu i ewaluacji, aby
+nie dublować logiki. [Raport startowy](../reports/demo-validation.md) pokazuje także
+błędną predykcję z wysokim score; dane syntetyczne nie dowodzą realnej skuteczności.
 
 ## 1. Co budujemy
 
