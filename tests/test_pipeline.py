@@ -7,6 +7,7 @@ import joblib
 import pytest
 
 from windup_gate.data import load_splits
+from windup_gate.cli import main
 from windup_gate.evaluation import evaluate
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.training import train
@@ -99,3 +100,73 @@ def test_cli_bad_data_and_bad_threshold_exit_nonzero(tmp_path):
     assert "error" in result.stderr.lower()
     result = run_cli("analyze", "text", "--min-score", "nan")
     assert result.returncode != 0
+
+
+def test_cli_json_and_errors_in_process(artifact, tmp_path, capsys):
+    assert main(["analyze", "Przetłumacz ten list", "--model", str(artifact)]) == 0
+    assert json.loads(capsys.readouterr().out)["prediction"]["label"] == "translate"
+    report_file = tmp_path / "report.json"
+    assert main(["evaluate", "--data", str(DATA), "--model", str(artifact),
+                 "--output", str(report_file)]) == 0
+    assert json.loads(capsys.readouterr().out) == json.loads(report_file.read_text())
+    assert main(["analyze", "text", "--model", str(tmp_path / "absent")]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out)["route"] == "fallback"
+    assert "unavailable" in output.err
+    assert main(["train", "--data", str(tmp_path)]) == 2
+    assert "error" in capsys.readouterr().err
+
+
+def test_cli_train_metadata_in_process(tmp_path, capsys):
+    assert main(["train", "--data", str(DATA), "--output", str(tmp_path / "intent.joblib")]) == 0
+    assert json.loads(capsys.readouterr().out)["train_count"] == 60
+
+
+def test_training_never_overwrites_an_existing_artifact(artifact):
+    before = artifact.read_bytes()
+    with pytest.raises(ValueError, match="already exists"):
+        train(DATA, artifact)
+    assert artifact.read_bytes() == before
+
+
+@pytest.mark.parametrize("mutation", [
+    "metadata", "version", "model_version", "labels", "vectorizer", "classifier",
+])
+def test_invalid_artifact_structure_is_rejected(artifact, mutation):
+    payload = joblib.load(artifact)
+    if mutation == "metadata":
+        payload["metadata"] = None
+    elif mutation == "version":
+        payload["metadata"]["sklearn_version"] = "0.0.0"
+    elif mutation == "model_version":
+        del payload["metadata"]["model_version"]
+    elif mutation == "labels":
+        payload["pipeline"].named_steps["classifier"].classes_[0] = "unknown"
+    elif mutation == "vectorizer":
+        payload["pipeline"].steps[0] = ("unexpected", payload["pipeline"].steps[0][1])
+    elif mutation == "classifier":
+        payload["pipeline"].steps[-1] = ("unexpected", payload["pipeline"].steps[-1][1])
+    joblib.dump(payload, artifact)
+    with pytest.raises(ModelError):
+        IntentClassifier.load(artifact)
+
+
+def test_invalid_evaluation_split_is_rejected(artifact):
+    with pytest.raises(ValueError):
+        evaluate(DATA, artifact, split="train")
+
+
+def test_training_features_do_not_include_held_out_tokens(tmp_path):
+    from test_data import write_splits
+
+    def change(split, rows):
+        for row in rows:
+            row["text"] += f" unique{split}word"
+
+    directory = write_splits(tmp_path, change=change)
+    model_path = tmp_path / "intent.joblib"
+    train(directory, model_path)
+    vocabulary = IntentClassifier.load(model_path).pipeline.named_steps["tfidf"].vocabulary_
+    assert "uniquetrainword" in vocabulary
+    assert "uniquevalidationword" not in vocabulary
+    assert "uniquetestword" not in vocabulary
