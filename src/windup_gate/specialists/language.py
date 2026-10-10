@@ -64,6 +64,7 @@ class WindupLanguageSpecialist:
             ) from exc
         except (
             OSError,
+            ValueError,
             RuntimeError,
             KeyError,
             AttributeError,
