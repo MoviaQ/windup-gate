@@ -13,14 +13,12 @@ Aktualizacja: 2026-10-10 (Asia/Tokyo). Źródło prawdy o statusie i właścicie
 
 ## W toku
 
-| ID | Zadanie | Właściciel | Zakres | Warunek ukończenia |
-|---|---|---|---|---|
-| WG-006 | Integracja istniejącego `MoviaQ/windup-language-recog` i lokalny handler | Codex | `specialists/language.py`, `gate.py`, `types.py`, `cli.py`, `pyproject.toml`, `uv.lock`, nowe testy i dokumentacja | Zachowane `und`, osobny wynik języka, brak sieci przy predykcji, testy i smoke test istniejących wag |
+Brak. WG-006 zostało ukończone; nie ma aktywnej rezerwacji plików.
 
 ## Gotowe do wzięcia
 
 Zadania poniżej można przejąć. OpenCode nie ma jeszcze przypisanego zadania.
-WG-006 jest obecnie zajęte przez Codex; WG-007 i WG-008 można przejąć w OpenCode.
+WG-007 i WG-008 można przejąć w OpenCode. Detektor języka jest już zintegrowany w WG-006.
 
 | ID | Zadanie | Właściciel | Zakres | Zależność / odbiór |
 |---|---|---|---|---|
@@ -52,11 +50,12 @@ Brak.
 | WG-003 | Trening, zapis i odczyt klasyfikatora | Codex | `windup-gate train`; round-trip i brak dopasowania cech na walidacji/teście sprawdzone testami |
 | WG-004 | Routing i CLI z fallbackiem | Codex | 46 testów OK, pokrycie 98,94%; Ruff i Pyright OK; `assist`/`fallback`, bez lokalnego wykonania |
 | WG-005 | Raport demonstracyjny | Codex | `reports/demo-validation.md` i JSON; 20 przykładów walidacyjnych, jawne błędy; test modelu nadal odłożony |
+| WG-006 | Integracja istniejącego `MoviaQ/windup-language-recog` | Codex | `reports/language-integration.md`; 83 testy z rzeczywistymi wagami OK, pokrycie 99,24%; CLI zwraca `local` i język; zachowane `und`, brak sieci i treningu |
 
 ## Blokady
 
 - Brak rzeczywistych danych użytkownika. Przykłady demo są syntetyczne i służą uruchomieniu procesu.
-- Do czasu WG-006 żadna ścieżka nie wykonuje lokalnej identyfikacji języka.
+- Lokalna identyfikacja języka wymaga jawnego skonfigurowania źródeł i wag istniejącego detektora; setup w README.
 - Model demo nie spełnia docelowej jakości: macro-F1 0,6976, zaakceptowane 2/20, poprawne 1/2. Wysokie score może być błędne.
 
 ## Historia przekazania
@@ -64,3 +63,4 @@ Brak.
 - 2026-10-09: Codex rozpoczął i ukończył WG-001–005 na gałęzi `main`.
 - Commity lokalne: `902ab2e` i `ff1259a` — testy RED; `30fa005` — działający prototyp GREEN.
 - Repozytorium jest lokalne; nie skonfigurowano zdalnego repo ani nie wykonano push.
+- 2026-10-10: WG-006 ukończone przez Codex; użyto istniejącego repo i wag użytkownika, bez budowy nowego detektora. Commity `ae9fb58`, `e73e04f`, `33925ba` opisują integrację i testy; `5058035` dodaje wyjaśniony fallback niezgodnego checkpointu.

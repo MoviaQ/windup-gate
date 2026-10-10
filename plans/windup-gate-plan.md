@@ -7,6 +7,13 @@ Charakter: projekt hobbystyczny, edukacyjny i potencjalnie open source.
 
 ## Postęp implementacji — 2026-10-09
 
+Aktualizacja 2026-10-10: model języka już istnieje w
+[MoviaQ/windup-language-recog](https://github.com/MoviaQ/windup-language-recog).
+WG-006 integruje jego API i wagi, bez treningu kolejnego detektora. Adapter,
+lokalny handler w `Gate.analyze` i opcjonalne CLI zostały dodane; szczegóły:
+[raport integracji](../reports/language-integration.md). Poniższa tabela zachowuje
+stan startowy z 9 października, a aktualny status pokazuje Kanban.
+
 Aktualne zadania i właściciele: [KANBAN.md](../KANBAN.md). Instrukcja uruchomienia:
 [README.md](../README.md). Plan pozostaje kierunkiem rozwoju; prototyp nie oznacza
 ukończenia całego MVP ani osiągnięcia docelowej jakości.
