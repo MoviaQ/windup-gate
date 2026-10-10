@@ -214,6 +214,44 @@ def test_dependency_error_is_explicit(tmp_path, monkeypatch):
         WindupLanguageSpecialist(model).predict("Hello world")
 
 
+@pytest.mark.parametrize(
+    "failure", [ValueError("incompatible checkpoint"), RuntimeError("bad weights")]
+)
+def test_checkpoint_load_failure_becomes_explained_fallback(backend, monkeypatch, failure):
+    specialist, _, _, modules = backend
+
+    def fail(model_path):
+        raise failure
+
+    monkeypatch.setattr(modules["language_detector"], "LanguageDetector", fail)
+    result = Gate(Intent(), language=specialist).analyze(Request("language", "Hello world"))
+    assert result.reason == "language_model_unavailable"
+    assert str(failure) in result.error
+    assert result.completed is False
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"max_length": 0},
+        {"max_length": True},
+        {"max_length": "2000"},
+        {"preprocessing": "unknown"},
+    ],
+)
+def test_unsupported_checkpoint_configuration_is_rejected(backend, options):
+    specialist, _, _, modules = backend
+    modules["language_detector"].LanguageDetector.encoding_options = options
+    with pytest.raises(LanguageModelError):
+        specialist.predict("Hello world")
+
+
+def test_plain_text_checkpoint_uses_identity_preprocessing(backend):
+    specialist, _, _, modules = backend
+    modules["language_detector"].LanguageDetector.encoding_options = {"preprocessing": "none"}
+    assert specialist.predict("Hello world").language == "pl"
+
+
 def test_backend_inference_failure_becomes_explained_fallback(backend, monkeypatch):
     specialist, _, _, modules = backend
 
