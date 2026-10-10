@@ -1,6 +1,6 @@
 # WindUp Gate — tablica zadań
 
-Aktualizacja: 2026-10-09 (Asia/Tokyo). Źródło prawdy o statusie i właścicielu pracy.
+Aktualizacja: 2026-10-10 (Asia/Tokyo). Źródło prawdy o statusie i właścicielu pracy.
 
 ## Zasady przejmowania
 
@@ -13,16 +13,17 @@ Aktualizacja: 2026-10-09 (Asia/Tokyo). Źródło prawdy o statusie i właścicie
 
 ## W toku
 
-Brak. Pierwszy zakres Codex został ukończony; nie ma aktywnej rezerwacji plików.
+| ID | Zadanie | Właściciel | Zakres | Warunek ukończenia |
+|---|---|---|---|---|
+| WG-006 | Integracja istniejącego `MoviaQ/windup-language-recog` i lokalny handler | Codex | `specialists/language.py`, `gate.py`, `types.py`, `cli.py`, `pyproject.toml`, `uv.lock`, nowe testy i dokumentacja | Zachowane `und`, osobny wynik języka, brak sieci przy predykcji, testy i smoke test istniejących wag |
 
 ## Gotowe do wzięcia
 
 Zadania poniżej można przejąć. OpenCode nie ma jeszcze przypisanego zadania.
-WG-006 jest dobrym pierwszym zadaniem implementacyjnym; WG-008 jest najważniejsze dla jakości modelu.
+WG-006 jest obecnie zajęte przez Codex; WG-007 i WG-008 można przejąć w OpenCode.
 
 | ID | Zadanie | Właściciel | Zakres | Zależność / odbiór |
 |---|---|---|---|---|
-| WG-006 | Detektor języka i lokalny handler | — | `specialists/language.py`, `handlers/`, `gate.py`, `types.py`, `cli.py`, nowe testy | WG-004 ukończone; szczegóły: `docs/opencode-handoff.md` |
 | WG-007 | Baseline regułowy | — | `baselines.py`, `evaluation.py`, nowe testy | WG-005 ukończone; ten sam zbiór i metryki, bez strojenia na teście |
 | WG-008 | Rozbudowa danych i przegląd etykiet | — | `data/curated/`, `docs/dataset-card.md` | WG-002; pochodzenie, grupowanie parafraz, osobny odłożony test |
 | WG-009 | Notatnik „jak działa nasz klasyfikator” | — | `docs/learning-notes.md` | WG-003; cechy, wagi, trening i predykcja na przykładzie |
