@@ -11,6 +11,7 @@ from windup_gate.evaluation import evaluate
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.specialists.intent import IntentClassifier, ModelError
+from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.training import train
 from windup_gate.types import Request
 
@@ -29,6 +30,11 @@ def parser() -> argparse.ArgumentParser:
     analyze.add_argument("--target-text")
     analyze.add_argument("--requires-history", action="store_true")
     analyze.add_argument("--max-chars", type=int, default=20_000)
+    analyze.add_argument(
+        "--language-model",
+        type=Path,
+        help="Trusted local Wind-Up language weights; upstream source must be on PYTHONPATH",
+    )
     report = commands.add_parser("evaluate", help="Evaluate held-out intent classification")
     report.add_argument("--data", type=Path, default=Path("data/demo"))
     report.add_argument("--split", choices=("validation", "test"), default="validation")
@@ -71,7 +77,13 @@ def main(argv: list[str] | None = None) -> int:
             except ModelError as exc:
                 print(f"Model unavailable: {exc}", file=sys.stderr)
             request = Request(args.text, args.target_text, args.requires_history)
-            output = asdict(Gate(model, policy).analyze(request))
+            language = (
+                WindupLanguageSpecialist(args.language_model) if args.language_model else None
+            )
+            decision = Gate(model, policy, language=language).analyze(request)
+            if decision.error:
+                print(f"Language model unavailable: {decision.error}", file=sys.stderr)
+            output = asdict(decision)
     except (DatasetError, ModelError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

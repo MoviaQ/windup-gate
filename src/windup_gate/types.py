@@ -29,6 +29,22 @@ class Specialist(Protocol):
 
 
 @dataclass(frozen=True)
+class LanguagePrediction:
+    language: str
+    best_language: str
+    confidence: float
+    margin: float
+    uncertain: bool
+    calibrated: bool
+    model_version: str
+    score_kind: str = "upstream_calibrated_probability"
+
+
+class LanguageSpecialist(Protocol):
+    def predict(self, text: str) -> LanguagePrediction: ...
+
+
+@dataclass(frozen=True)
 class Decision:
     request: Request
     route: Literal["local", "assist", "fallback"]
@@ -36,3 +52,5 @@ class Decision:
     handler: str | None = None
     prediction: Prediction | None = None
     completed: bool = False
+    result: LanguagePrediction | None = None
+    error: str | None = None

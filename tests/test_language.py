@@ -1,3 +1,4 @@
+import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,8 +33,13 @@ class Language:
     def predict(self, text):
         self.calls.append(text)
         return LanguagePrediction(
-            "und" if self.uncertain else "pl", "pl", 0.99, 0.9,
-            self.uncertain, self.calibrated, "language-fixture",
+            "und" if self.uncertain else "pl",
+            "pl",
+            0.99,
+            0.9,
+            self.uncertain,
+            self.calibrated,
+            "language-fixture",
         )
 
 
@@ -51,21 +57,28 @@ def test_gate_executes_language_task_on_target_only():
     assert language.calls == [request.target_text]
 
 
-@pytest.mark.parametrize("intent,request", [
-    (Intent("translate"), Request("translate", "Hello world")),
-    (Intent(score=0.1), Request("language", "Hello world")),
-    (Intent(), Request("language")),
-    (Intent(), Request("language", "   ")),
-])
-def test_language_model_is_not_used_for_other_or_rejected_requests(intent, request):
+@pytest.mark.parametrize(
+    "intent,input_request",
+    [
+        (Intent("translate"), Request("translate", "Hello world")),
+        (Intent(score=0.1), Request("language", "Hello world")),
+        (Intent(), Request("language")),
+        (Intent(), Request("language", "   ")),
+    ],
+)
+def test_language_model_is_not_used_for_other_or_rejected_requests(intent, input_request):
     language = Language()
-    assert Gate(intent, language=language).analyze(request).completed is False
+    assert Gate(intent, language=language).analyze(input_request).completed is False
     assert not language.calls
 
 
-@pytest.mark.parametrize("uncertain,calibrated,reason", [
-    (True, True, "language_uncertain"), (False, False, "language_uncalibrated"),
-])
+@pytest.mark.parametrize(
+    "uncertain,calibrated,reason",
+    [
+        (True, True, "language_uncertain"),
+        (False, False, "language_uncalibrated"),
+    ],
+)
 def test_gate_preserves_upstream_abstention_and_requires_calibration(uncertain, calibrated, reason):
     language = Language(uncertain=uncertain, calibrated=calibrated)
     result = Gate(Intent(), language=language).analyze(Request("language", "Hello world"))
@@ -86,8 +99,14 @@ def test_missing_weights_have_actionable_error_and_no_completed_result(tmp_path)
 
 @pytest.fixture
 def backend(tmp_path, monkeypatch):
-    details = {"language": "pl", "best_language": "pl", "confidence": 0.99,
-               "margin": 0.9, "uncertain": False, "calibrated": True}
+    details = {
+        "language": "pl",
+        "best_language": "pl",
+        "confidence": 0.99,
+        "margin": 0.9,
+        "uncertain": False,
+        "calibrated": True,
+    }
     calls = []
 
     class Backend:
@@ -104,9 +123,16 @@ def backend(tmp_path, monkeypatch):
         def predict(self, text):
             pytest.fail("The adapter must not bypass upstream uncertainty")
 
-    modules = {"language_detector": SimpleNamespace(LanguageDetector=Backend),
-               "ticket_text": SimpleNamespace(normalize_ticket_text=lambda text: text)}
-    monkeypatch.setattr("windup_gate.specialists.language.importlib.import_module", modules.__getitem__)
+    modules = {
+        "language_detector": SimpleNamespace(LanguageDetector=Backend),
+        "ticket_text": SimpleNamespace(normalize_ticket_text=lambda text: text),
+    }
+    real_import = importlib.import_module
+
+    def import_backend(name, package=None):
+        return modules[name] if name in modules else real_import(name, package)
+
+    monkeypatch.setattr("windup_gate.specialists.language.importlib.import_module", import_backend)
     model = tmp_path / "model.pt"
     model.write_bytes(b"trusted-fixture-not-a-real-checkpoint")
     return WindupLanguageSpecialist(model), details, calls, modules
@@ -123,12 +149,15 @@ def test_adapter_loads_once_and_keeps_upstream_score(backend):
     assert result.model_version.startswith("windup-language-recog-sha256-")
 
 
-@pytest.mark.parametrize("text,reason", [
-    ("123 !!!", "insufficient_language_text"),
-    ("a", "insufficient_language_text"),
-    ("a" * 2001, "language_input_too_long"),
-    ("İ" * 1500, "language_input_too_long"),
-])
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        ("123 !!!", "insufficient_language_text"),
+        ("a", "insufficient_language_text"),
+        ("a" * 2001, "language_input_too_long"),
+        ("İ" * 1500, "language_input_too_long"),
+    ],
+)
 def test_adapter_rejects_invalid_or_truncated_input(backend, text, reason):
     specialist, _, calls, _ = backend
     with pytest.raises(LanguageInputError, match=reason):
@@ -144,11 +173,19 @@ def test_cleaned_metadata_does_not_become_a_language_result(backend):
     assert all(call[0] != "predict_details" for call in calls)
 
 
-@pytest.mark.parametrize("field,value", [
-    ("confidence", float("nan")), ("margin", -0.1), ("confidence", 1.1),
-    ("language", "unknown"), ("uncertain", "false"), ("calibrated", "yes"),
-    ("language", "und"), ("best_language", "unknown"),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("confidence", float("nan")),
+        ("margin", -0.1),
+        ("confidence", 1.1),
+        ("language", "unknown"),
+        ("uncertain", "false"),
+        ("calibrated", "yes"),
+        ("language", "und"),
+        ("best_language", "unknown"),
+    ],
+)
 def test_adapter_rejects_invalid_upstream_details(backend, field, value):
     specialist, details, _, _ = backend
     details[field] = value
@@ -168,8 +205,10 @@ def test_upstream_und_is_not_replaced_with_best_language(backend):
 def test_dependency_error_is_explicit(tmp_path, monkeypatch):
     model = tmp_path / "model.pt"
     model.write_bytes(b"fixture")
+
     def unavailable(name):
         raise ModuleNotFoundError("language_detector is not installed")
+
     monkeypatch.setattr("windup_gate.specialists.language.importlib.import_module", unavailable)
     with pytest.raises(LanguageModelError, match="PYTHONPATH"):
         WindupLanguageSpecialist(model).predict("Hello world")
@@ -177,8 +216,10 @@ def test_dependency_error_is_explicit(tmp_path, monkeypatch):
 
 def test_backend_inference_failure_becomes_explained_fallback(backend, monkeypatch):
     specialist, _, _, modules = backend
+
     def fail(self, text):
         raise RuntimeError("fixture inference error")
+
     monkeypatch.setattr(modules["language_detector"].LanguageDetector, "predict_details", fail)
     result = Gate(Intent(), language=specialist).analyze(Request("language", "Hello world"))
     assert result.reason == "language_model_unavailable"
@@ -186,12 +227,38 @@ def test_backend_inference_failure_becomes_explained_fallback(backend, monkeypat
     assert result.completed is False
 
 
+def test_gate_rejects_target_too_long_without_running_specialist():
+    language = Language()
+    result = Gate(Intent(), language=language).analyze(Request("language", "a" * 20_001))
+    assert result.reason == "target_too_long"
+    assert not language.calls
+
+
+def test_gate_preserves_input_rejection_reason(backend):
+    specialist, _, _, _ = backend
+    result = Gate(Intent(), language=specialist).analyze(Request("language", "123 !!!"))
+    assert result.route == "fallback"
+    assert result.reason == "insufficient_language_text"
+    assert result.result is None
+
+
 def test_cli_language_option_uses_adapter_and_returns_result(backend, monkeypatch, capsys):
     specialist, _, _, _ = backend
     monkeypatch.setattr("windup_gate.cli.IntentClassifier.load", lambda path: Intent())
     monkeypatch.setattr("windup_gate.cli.WindupLanguageSpecialist", lambda path: specialist)
-    assert main(["analyze", "Jaki to język?", "--target-text", "Polski tekst",
-                 "--language-model", "model.pt"]) == 0
+    assert (
+        main(
+            [
+                "analyze",
+                "Jaki to język?",
+                "--target-text",
+                "Polski tekst",
+                "--language-model",
+                "model.pt",
+            ]
+        )
+        == 0
+    )
     output = json.loads(capsys.readouterr().out)
     assert output["route"] == "local"
     assert output["result"]["language"] == "pl"
@@ -199,8 +266,19 @@ def test_cli_language_option_uses_adapter_and_returns_result(backend, monkeypatc
 
 def test_cli_missing_language_model_reports_stderr(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("windup_gate.cli.IntentClassifier.load", lambda path: Intent())
-    assert main(["analyze", "Jaki to język?", "--target-text", "Polski tekst",
-                 "--language-model", str(tmp_path / "missing.pt")]) == 0
+    assert (
+        main(
+            [
+                "analyze",
+                "Jaki to język?",
+                "--target-text",
+                "Polski tekst",
+                "--language-model",
+                str(tmp_path / "missing.pt"),
+            ]
+        )
+        == 0
+    )
     output = capsys.readouterr()
     assert json.loads(output.out)["route"] == "fallback"
     assert "missing.pt" in output.err
@@ -211,7 +289,9 @@ def test_real_windup_model_if_explicitly_requested():
 
     model_path = os.environ.get("WINDUP_LANGUAGE_TEST_MODEL")
     if not model_path:
-        pytest.skip("Set WINDUP_LANGUAGE_TEST_MODEL and PYTHONPATH for the offline integration test")
+        pytest.skip(
+            "Set WINDUP_LANGUAGE_TEST_MODEL and PYTHONPATH for the offline integration test"
+        )
     gate = Gate(Intent(), language=WindupLanguageSpecialist(Path(model_path)))
     for text, expected in [
         ("Nie mogę zalogować się do mojego konta po zmianie hasła.", "pl"),
