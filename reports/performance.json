@@ -1,0 +1,123 @@
+{
+  "scope": "local intent path; not an LLM cost comparison",
+  "model_version": "tfidf-logreg-v1-c1891f61595d",
+  "model_path": "/Users/maciejklimczyk/Documents/Wind-Up Systems/Private_Coding_Projects/windup-gate/models/intent.joblib",
+  "model_bytes": 26021,
+  "policy": {
+    "min_score": 0.6,
+    "min_margin": 0.15
+  },
+  "method": {
+    "timer": "time.perf_counter",
+    "clock": "monotonic",
+    "process_startup": "new Python process importing windup_gate",
+    "model_load": "15 loads of the same artifact; OS cache warm",
+    "intent_prediction": "1000 calls after warm-up; one call per measurement",
+    "language_cold": "first predict includes lazy source import and weight load",
+    "warmup": "one predict per benchmark text before intent timings",
+    "percentile": "nearest-rank on sorted samples"
+  },
+  "environment": {
+    "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "processor": "arm",
+    "cpu_count": 12,
+    "python": "3.13.5",
+    "scikit_learn": "1.9.1",
+    "pid": 85151
+  },
+  "inputs": [
+    {
+      "id": 0,
+      "chars": 34,
+      "text": "Przetłumacz wiadomość na angielski"
+    },
+    {
+      "id": 1,
+      "chars": 36,
+      "text": "Streść ten artykuł w trzech zdaniach"
+    },
+    {
+      "id": 2,
+      "chars": 14,
+      "text": "Jaki to język?"
+    },
+    {
+      "id": 3,
+      "chars": 39,
+      "text": "Napisz test jednostkowy dla tej funkcji"
+    },
+    {
+      "id": 4,
+      "chars": 25,
+      "text": "Zrób to samo co wcześniej"
+    },
+    {
+      "id": 5,
+      "chars": 16,
+      "text": "qxzvjk 987654321"
+    },
+    {
+      "id": 6,
+      "chars": 58,
+      "text": "Przygotuj krótkie podsumowanie maila z ostatniego tygodnia"
+    },
+    {
+      "id": 7,
+      "chars": 71,
+      "text": "Wyjaśnij, dlaczego ten kod w Pythonie zwraca wyjątek przy pustej liście"
+    }
+  ],
+  "measurements_ms": {
+    "process_startup": {
+      "count": 15,
+      "min": 66.21354096569121,
+      "p50": 83.00041599432006,
+      "p95": 123.71079198783264,
+      "max": 123.71079198783264,
+      "mean": 87.50418326429401
+    },
+    "model_load": {
+      "count": 15,
+      "min": 0.9230829891748726,
+      "p50": 1.2847089674323797,
+      "p95": 23.999500030186027,
+      "max": 23.999500030186027,
+      "mean": 3.0313972616568208
+    },
+    "intent_prediction": {
+      "count": 1000,
+      "min": 0.32229203497990966,
+      "p50": 0.3600830095820129,
+      "p95": 0.8358340128324926,
+      "max": 2.9101670370437205,
+      "mean": 0.4445442935102619
+    }
+  },
+  "memory": {
+    "rss_peak_mb_after_benchmark": 109.625
+  },
+  "language": {
+    "measured": true,
+    "cold_first_call_ms": 2158.2881250069477,
+    "warm_ms": {
+      "count": 50,
+      "min": 0.3928749938495457,
+      "p50": 0.4142909892834723,
+      "p95": 0.8694170392118394,
+      "max": 0.9297920041717589,
+      "mean": 0.4668181773740798
+    },
+    "model_version": "windup-language-recog-sha256-358586ac346be2f4c263d90a6c521cf766a94a3b60787e8efefd424e4337579b",
+    "score_kind": "upstream_calibrated_probability",
+    "language": "pl",
+    "source": "../language-recognition/public/windup-language-recog",
+    "weights": "../language-recognition/public/windup-language-recog/model.pt",
+    "weights_bytes": 67879025
+  },
+  "notes": [
+    "All text inputs are explicit local constants; the final test split is not used.",
+    "Filesystem and CPU state affect timings; rerun on the target machine.",
+    "No network is used by this script."
+  ]
+}
