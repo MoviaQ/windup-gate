@@ -82,11 +82,18 @@ sprawdź implementację i zaktualizuj dokumentację w ramach uzgodnionego zakres
   niezależnie od predykcji intencji. W JSON pole jest obecne także jako `null`.
 - `Policy(min_score=0.6, min_margin=0.15, max_chars=20000)`.
 - `train(directory, output, seed=42)` — wyłącznie trening; nie nadpisuje modelu.
+- `train_calibrated(directory, output, seed=42, folds=5)` — trening z kalibracją sigmoid
+  na grupowanych foldach `train`; zapisuje nowy artefakt, nie nadpisuje istniejącego.
 - `evaluate(directory, model_path, split="validation", ...)` — ocena intencji, nie całego zadania.
   Raport zawiera dodatkowo `baselines.majority` (wynik najczęstszej klasy z `train`)
   i `baselines.keyword` (deterministyczne reguły: accuracy, macro-F1, macierz pomyłek,
   błędy z dopasowaniami, `non_other_coverage` i `non_other_accuracy`). Pola dotyczą
   rozpoznania intencji, nie przyjęcia przez progi ani wykonania zadania.
+- `compare_calibration(directory, uncalibrated_model, calibrated_model, split="validation", ...)`
+  — porównuje Brier, log loss, ECE i wybór progów; przyjmuje wyłącznie `validation`.
+- Artefakt modelu ma `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany).
+  `metadata.score_kind` mówi, czy score jest niekalibrowany, czy skalibrowany sigmoidem.
+  Stare artefakty schema 1 nadal się wczytują.
 
 Rozszerzenia kontraktu udokumentuj tutaj. Nie zmieniaj znaczenia istniejącego `completed`.
 W trakcie wspólnej pracy uzgodnij zmiany interfejsu z właścicielem zależnego zadania.

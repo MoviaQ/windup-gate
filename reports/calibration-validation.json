@@ -1,0 +1,642 @@
+{
+  "scope": "intent classification and probability calibration; not task completion",
+  "split": "validation",
+  "count": 50,
+  "labels": [
+    "code_help",
+    "detect_language",
+    "other",
+    "summarize",
+    "translate"
+  ],
+  "data_sources": [
+    "synthetic-opencode-curated-v1"
+  ],
+  "split_fingerprint": "df1cd2e40b3b639e69a59c26ee08d13633cf6aafeb77d4a953d4cf4cabcae837",
+  "target": {
+    "accepted_accuracy": 0.95,
+    "coverage": 0.3,
+    "description": "maximize coverage while accepted accuracy meets the target"
+  },
+  "default_policy": {
+    "min_score": 0.6,
+    "min_margin": 0.15
+  },
+  "variants": {
+    "uncalibrated": {
+      "model_metadata": {
+        "model_version": "tfidf-logreg-v1-8d5649c0d8ec",
+        "train_fingerprint": "8d5649c0d8ece1fca3a5d783f1ae9dcfddb0f5f043835b7526c370a38ec13d7f",
+        "train_count": 150,
+        "train_class_counts": {
+          "code_help": 30,
+          "detect_language": 30,
+          "other": 30,
+          "summarize": 30,
+          "translate": 30
+        },
+        "majority_label": "code_help",
+        "data_sources": [
+          "synthetic-opencode-curated-v1"
+        ],
+        "seed": 42,
+        "sklearn_version": "1.9.1",
+        "python_version": "3.13.5",
+        "created_at_utc": "2026-12-08T10:00:11.339426+00:00",
+        "score_kind": "uncalibrated_probability",
+        "config": {
+          "ngram_range": [
+            1,
+            2
+          ],
+          "sublinear_tf": true,
+          "C": 4.0
+        }
+      },
+      "accuracy": 0.84,
+      "macro_f1": 0.8349391381266464,
+      "brier_score": 0.3850756102567397,
+      "log_loss": 0.8062774971452394,
+      "expected_calibration_error": 0.31313013591949823,
+      "reliability": [
+        {
+          "lower": 0.2,
+          "upper": 0.3,
+          "count": 5,
+          "mean_confidence": 0.26703728536765153,
+          "accuracy": 1.0
+        },
+        {
+          "lower": 0.3,
+          "upper": 0.4,
+          "count": 10,
+          "mean_confidence": 0.34955213157973286,
+          "accuracy": 0.5
+        },
+        {
+          "lower": 0.4,
+          "upper": 0.5,
+          "count": 10,
+          "mean_confidence": 0.4645405619735202,
+          "accuracy": 0.7
+        },
+        {
+          "lower": 0.5,
+          "upper": 0.6,
+          "count": 8,
+          "mean_confidence": 0.5453031536133519,
+          "accuracy": 1.0
+        },
+        {
+          "lower": 0.6,
+          "upper": 0.7,
+          "count": 5,
+          "mean_confidence": 0.6418136203596138,
+          "accuracy": 1.0
+        },
+        {
+          "lower": 0.7,
+          "upper": 0.8,
+          "count": 8,
+          "mean_confidence": 0.7408364419375808,
+          "accuracy": 1.0
+        },
+        {
+          "lower": 0.8,
+          "upper": 0.9,
+          "count": 4,
+          "mean_confidence": 0.8422987438621932,
+          "accuracy": 1.0
+        }
+      ],
+      "default_policy": {
+        "min_score": 0.6,
+        "min_margin": 0.15,
+        "accepted_count": 17,
+        "accepted_correct": 17,
+        "coverage": 0.34,
+        "accepted_accuracy": 1.0
+      },
+      "threshold_selection": {
+        "target_accuracy": 0.95,
+        "target_coverage": 0.3,
+        "accuracy_target_met": true,
+        "goal_met": true,
+        "selection_kind": "max_coverage_at_target_accuracy",
+        "selected": {
+          "min_score": 0.4593,
+          "min_margin": 0.2361,
+          "accepted_count": 31,
+          "accepted_correct": 30,
+          "coverage": 0.62,
+          "accepted_accuracy": 0.967741935483871
+        },
+        "coverage_target_selected": {
+          "min_score": 0.4849,
+          "min_margin": 0.2361,
+          "accepted_count": 27,
+          "accepted_correct": 27,
+          "coverage": 0.54,
+          "accepted_accuracy": 1.0
+        },
+        "curve": [
+          {
+            "min_score": 0.4849,
+            "min_margin": 0.2361,
+            "accepted_count": 27,
+            "accepted_correct": 27,
+            "coverage": 0.54,
+            "accepted_accuracy": 1.0
+          },
+          {
+            "min_score": 0.4593,
+            "min_margin": 0.2361,
+            "accepted_count": 31,
+            "accepted_correct": 30,
+            "coverage": 0.62,
+            "accepted_accuracy": 0.967741935483871
+          },
+          {
+            "min_score": 0.4239,
+            "min_margin": 0.2257,
+            "accepted_count": 32,
+            "accepted_correct": 30,
+            "coverage": 0.64,
+            "accepted_accuracy": 0.9375
+          },
+          {
+            "min_score": 0.3891,
+            "min_margin": 0.1227,
+            "accepted_count": 34,
+            "accepted_correct": 31,
+            "coverage": 0.68,
+            "accepted_accuracy": 0.9117647058823529
+          },
+          {
+            "min_score": 0.3659,
+            "min_margin": 0.1227,
+            "accepted_count": 36,
+            "accepted_correct": 32,
+            "coverage": 0.72,
+            "accepted_accuracy": 0.8888888888888888
+          },
+          {
+            "min_score": 0.3632,
+            "min_margin": 0.0671,
+            "accepted_count": 37,
+            "accepted_correct": 32,
+            "coverage": 0.74,
+            "accepted_accuracy": 0.8648648648648649
+          },
+          {
+            "min_score": 0.3076,
+            "min_margin": 0.0825,
+            "accepted_count": 40,
+            "accepted_correct": 34,
+            "coverage": 0.8,
+            "accepted_accuracy": 0.85
+          },
+          {
+            "min_score": 0.272,
+            "min_margin": 0.0004,
+            "accepted_count": 43,
+            "accepted_correct": 36,
+            "coverage": 0.86,
+            "accepted_accuracy": 0.8372093023255814
+          }
+        ]
+      },
+      "accepted_errors": [
+        {
+          "id": "curated-other-14-1",
+          "expected": "other",
+          "predicted": "code_help",
+          "score": 0.47717416386487504,
+          "margin": 0.28643374399381033,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": true
+        }
+      ],
+      "errors": [
+        {
+          "id": "curated-code_help-06-1",
+          "expected": "code_help",
+          "predicted": "other",
+          "score": 0.3324185383643187,
+          "margin": 0.04998727873632752,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-other-14-0",
+          "expected": "other",
+          "predicted": "detect_language",
+          "score": 0.4152765024312972,
+          "margin": 0.17264087801006897,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-other-14-1",
+          "expected": "other",
+          "predicted": "code_help",
+          "score": 0.47717416386487504,
+          "margin": 0.28643374399381033,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": true
+        },
+        {
+          "id": "curated-other-15-0",
+          "expected": "other",
+          "predicted": "summarize",
+          "score": 0.3596246543703849,
+          "margin": 0.10181145901285837,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-other-23-0",
+          "expected": "other",
+          "predicted": "detect_language",
+          "score": 0.3864585322704788,
+          "margin": 0.17594455171208753,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-summarize-15-1",
+          "expected": "summarize",
+          "predicted": "translate",
+          "score": 0.363279431082355,
+          "margin": 0.06715450742244322,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-translate-17-0",
+          "expected": "translate",
+          "predicted": "detect_language",
+          "score": 0.3491906650732123,
+          "margin": 0.12742994522500434,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-translate-17-1",
+          "expected": "translate",
+          "predicted": "summarize",
+          "score": 0.42392971184655553,
+          "margin": 0.22579638136712843,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        }
+      ]
+    },
+    "calibrated": {
+      "model_metadata": {
+        "model_version": "tfidf-logreg-calibrated-v1-8d5649c0d8ec",
+        "base_model_version": "tfidf-logreg-v1-8d5649c0d8ec",
+        "train_fingerprint": "8d5649c0d8ece1fca3a5d783f1ae9dcfddb0f5f043835b7526c370a38ec13d7f",
+        "train_count": 150,
+        "train_class_counts": {
+          "code_help": 30,
+          "detect_language": 30,
+          "other": 30,
+          "summarize": 30,
+          "translate": 30
+        },
+        "majority_label": "code_help",
+        "data_sources": [
+          "synthetic-opencode-curated-v1"
+        ],
+        "seed": 42,
+        "sklearn_version": "1.9.1",
+        "python_version": "3.13.5",
+        "created_at_utc": "2026-12-08T10:00:11.403405+00:00",
+        "score_kind": "sigmoid_calibrated_probability",
+        "config": {
+          "ngram_range": [
+            1,
+            2
+          ],
+          "sublinear_tf": true,
+          "C": 4.0
+        },
+        "calibration": {
+          "method": "sigmoid",
+          "ensemble": false,
+          "cv": "GroupKFold",
+          "n_splits": 5,
+          "folds": [
+            {
+              "train_count": 120,
+              "calibration_count": 30,
+              "train_group_count": 60,
+              "calibration_group_count": 15
+            },
+            {
+              "train_count": 120,
+              "calibration_count": 30,
+              "train_group_count": 60,
+              "calibration_group_count": 15
+            },
+            {
+              "train_count": 120,
+              "calibration_count": 30,
+              "train_group_count": 60,
+              "calibration_group_count": 15
+            },
+            {
+              "train_count": 120,
+              "calibration_count": 30,
+              "train_group_count": 60,
+              "calibration_group_count": 15
+            },
+            {
+              "train_count": 120,
+              "calibration_count": 30,
+              "train_group_count": 60,
+              "calibration_group_count": 15
+            }
+          ]
+        }
+      },
+      "accuracy": 0.84,
+      "macro_f1": 0.8290951163073924,
+      "brier_score": 0.31709226851925143,
+      "log_loss": 0.6468067632866888,
+      "expected_calibration_error": 0.18170641589413053,
+      "reliability": [
+        {
+          "lower": 0.3,
+          "upper": 0.4,
+          "count": 4,
+          "mean_confidence": 0.35594228306026526,
+          "accuracy": 1.0
+        },
+        {
+          "lower": 0.4,
+          "upper": 0.5,
+          "count": 7,
+          "mean_confidence": 0.4473434189342321,
+          "accuracy": 0.5714285714285714
+        },
+        {
+          "lower": 0.5,
+          "upper": 0.6,
+          "count": 4,
+          "mean_confidence": 0.538883893735548,
+          "accuracy": 0.5
+        },
+        {
+          "lower": 0.6,
+          "upper": 0.7,
+          "count": 6,
+          "mean_confidence": 0.6506653429752963,
+          "accuracy": 0.6666666666666666
+        },
+        {
+          "lower": 0.7,
+          "upper": 0.8,
+          "count": 18,
+          "mean_confidence": 0.7458070683568111,
+          "accuracy": 0.9444444444444444
+        },
+        {
+          "lower": 0.8,
+          "upper": 0.9,
+          "count": 11,
+          "mean_confidence": 0.8351384024709638,
+          "accuracy": 1.0
+        }
+      ],
+      "default_policy": {
+        "min_score": 0.6,
+        "min_margin": 0.15,
+        "accepted_count": 34,
+        "accepted_correct": 31,
+        "coverage": 0.68,
+        "accepted_accuracy": 0.9117647058823529
+      },
+      "threshold_selection": {
+        "target_accuracy": 0.95,
+        "target_coverage": 0.3,
+        "accuracy_target_met": true,
+        "goal_met": true,
+        "selection_kind": "max_coverage_at_target_accuracy",
+        "selected": {
+          "min_score": 0.6701,
+          "min_margin": 0.4017,
+          "accepted_count": 30,
+          "accepted_correct": 29,
+          "coverage": 0.6,
+          "accepted_accuracy": 0.9666666666666667
+        },
+        "coverage_target_selected": {
+          "min_score": 0.7283,
+          "min_margin": 0.5714,
+          "accepted_count": 23,
+          "accepted_correct": 23,
+          "coverage": 0.46,
+          "accepted_accuracy": 1.0
+        },
+        "curve": [
+          {
+            "min_score": 0.7283,
+            "min_margin": 0.5714,
+            "accepted_count": 23,
+            "accepted_correct": 23,
+            "coverage": 0.46,
+            "accepted_accuracy": 1.0
+          },
+          {
+            "min_score": 0.6701,
+            "min_margin": 0.4017,
+            "accepted_count": 30,
+            "accepted_correct": 29,
+            "coverage": 0.6,
+            "accepted_accuracy": 0.9666666666666667
+          },
+          {
+            "min_score": 0.6346,
+            "min_margin": 0.3727,
+            "accepted_count": 32,
+            "accepted_correct": 30,
+            "coverage": 0.64,
+            "accepted_accuracy": 0.9375
+          },
+          {
+            "min_score": 0.6268,
+            "min_margin": 0.3727,
+            "accepted_count": 34,
+            "accepted_correct": 31,
+            "coverage": 0.68,
+            "accepted_accuracy": 0.9117647058823529
+          },
+          {
+            "min_score": 0.5326,
+            "min_margin": 0.2781,
+            "accepted_count": 36,
+            "accepted_correct": 32,
+            "coverage": 0.72,
+            "accepted_accuracy": 0.8888888888888888
+          },
+          {
+            "min_score": 0.5178,
+            "min_margin": 0.2781,
+            "accepted_count": 37,
+            "accepted_correct": 32,
+            "coverage": 0.74,
+            "accepted_accuracy": 0.8648648648648649
+          },
+          {
+            "min_score": 0.454,
+            "min_margin": 0.0656,
+            "accepted_count": 41,
+            "accepted_correct": 35,
+            "coverage": 0.82,
+            "accepted_accuracy": 0.8536585365853658
+          },
+          {
+            "min_score": 0.3897,
+            "min_margin": 0.046,
+            "accepted_count": 44,
+            "accepted_correct": 37,
+            "coverage": 0.88,
+            "accepted_accuracy": 0.8409090909090909
+          },
+          {
+            "min_score": 0.3897,
+            "min_margin": 0.0367,
+            "accepted_count": 45,
+            "accepted_correct": 37,
+            "coverage": 0.9,
+            "accepted_accuracy": 0.8222222222222222
+          }
+        ]
+      },
+      "accepted_errors": [
+        {
+          "id": "curated-other-14-1",
+          "expected": "other",
+          "predicted": "code_help",
+          "score": 0.730174939931941,
+          "margin": 0.5572226286508231,
+          "has_features": true,
+          "accepted_default": true,
+          "accepted_selected": true
+        }
+      ],
+      "errors": [
+        {
+          "id": "curated-other-14-0",
+          "expected": "other",
+          "predicted": "detect_language",
+          "score": 0.5817017121320652,
+          "margin": 0.3149002194753074,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-other-14-1",
+          "expected": "other",
+          "predicted": "code_help",
+          "score": 0.730174939931941,
+          "margin": 0.5572226286508231,
+          "has_features": true,
+          "accepted_default": true,
+          "accepted_selected": true
+        },
+        {
+          "id": "curated-other-15-0",
+          "expected": "other",
+          "predicted": "summarize",
+          "score": 0.49016290048919425,
+          "margin": 0.2297125307137335,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-other-15-1",
+          "expected": "other",
+          "predicted": "detect_language",
+          "score": 0.40191725856130167,
+          "margin": 0.036770987286853074,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-other-23-0",
+          "expected": "other",
+          "predicted": "detect_language",
+          "score": 0.6308191344950864,
+          "margin": 0.42809835463211854,
+          "has_features": true,
+          "accepted_default": true,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-translate-17-0",
+          "expected": "translate",
+          "predicted": "detect_language",
+          "score": 0.5178698089353334,
+          "margin": 0.28303689476483956,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-translate-17-1",
+          "expected": "translate",
+          "predicted": "summarize",
+          "score": 0.6523642408367597,
+          "margin": 0.4471268006143423,
+          "has_features": true,
+          "accepted_default": true,
+          "accepted_selected": false
+        },
+        {
+          "id": "curated-translate-23-0",
+          "expected": "translate",
+          "predicted": "summarize",
+          "score": 0.44581322793431966,
+          "margin": 0.15954041239477668,
+          "has_features": true,
+          "accepted_default": false,
+          "accepted_selected": false
+        }
+      ]
+    }
+  },
+  "goal": {
+    "calibrated_met": true,
+    "uncalibrated_met": true,
+    "calibration_metrics_better_for_calibrated": true,
+    "recommended_variant": "calibrated"
+  },
+  "calibration_delta": {
+    "brier_score": -0.06798334173748827,
+    "log_loss": -0.1594707338585506,
+    "expected_calibration_error": -0.1314237200253677,
+    "accuracy": 0.0
+  },
+  "limitations": [
+    "Thresholds are selected on the same validation rows reported here; the accepted accuracy is optimistic, not an independent test.",
+    "The validation split has 50 synthetic examples; confidence intervals are wide.",
+    "Calibration was fitted on grouped train folds; validation was not used for fitting.",
+    "The final test split was not used for fitting, threshold selection or evaluation; load_splits reads it only for structural validation.",
+    "Intent classification and calibration do not imply task completion or LLM savings."
+  ]
+}

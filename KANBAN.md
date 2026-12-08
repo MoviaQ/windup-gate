@@ -17,12 +17,12 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak. WG-007, WG-008 i WG-009 ukończone przez OpenCode; WG-015 ukończone wcześniej.
+Brak. WG-007–010 ukończone przez OpenCode; WG-015 ukończone wcześniej.
 
 ## Gotowe do wzięcia
 
-Brak wolnych zadań w tym etapie. Kolejne pozycje są w backlogu i wymagają
-osobnego protokołu (WG-010–014). Detektor języka jest już zintegrowany w WG-006.
+Brak wolnych zadań w tym etapie. WG-011–014 są w backlogu i wymagają osobnego protokołu.
+Detektor języka jest już zintegrowany w WG-006.
 
 ## Backlog
 
@@ -53,6 +53,7 @@ Brak.
 | WG-007 | Baseline regułowy | OpenCode | [raport](reports/rule-baseline-validation.md) + JSON; reguły `keyword-rules-v2` na walidacji: accuracy 70% (14/20), macro-F1 0,7112, `non_other_coverage` 55% (11/20), `non_other_accuracy` 90,9% (10/11). Model: 70%, macro-F1 0,6976; najczęstsza klasa z `train`: 20%. Testy: 100 OK, 1 pominięty, pokrycie 99,34%; Ruff i Pyright OK. Routing i wagi bez zmian. Końcowy `test` nie był czytany ani oceniany. Reguły `v2` dobierano po pierwszym przebiegu na walidacji (`v1` 10/20); wynik nie jest niezależną oceną końcową. |
 | WG-008 | Rozbudowa danych i przegląd etykiet | OpenCode | `data/curated/` (`synthetic-opencode-curated-v1`): 250 rekordów, po 50 na klasę; podział 150/50/50 (30/10/10 na klasę), 75/25/25 grup; [manifest](data/curated/manifest.json) i [build.py](data/curated/build.py) odtwarzają pliki z seedem 20261208. Fingerprinty: train `8d5649c0d8ec…`, validation `df1cd2e40b3b…`, test `8f73ef8229ea…`. `load_splits()` OK: wszystkie klasy w podziałach, 0 przeciekających grup, 0 duplikatów, 0 wspólnych tekstów z demo. Dokumentacja: [karta danych](docs/dataset-card.md) i [przegląd](docs/data-review.md). **Przegląd człowieka: oczekuje**; zbiór jest syntetyczny, więc nie dowodzi jakości na rzeczywistych wiadomościach. Nie trenowano nowego modelu i nie oceniano końcowego testu. |
 | WG-009 | Notatnik „jak działa nasz klasyfikator” | OpenCode | [docs/learning-notes.md](docs/learning-notes.md) + link z README; wyjaśnia tokeny, TF-IDF, wagi, `predict`/`predict_proba`, `Policy`, metryki, podział danych i różnicę intencja/język/LLM. Przykłady sprawdzone na `models/intent.joblib`; użyto `classes_`, nie zgadywanych indeksów. Nie zmieniano modelu, danych, progów ani CLI; test nie był otwierany. Sprawdzenia: 100 testów OK, 1 pominięty, pokrycie 99,34%; Ruff i Pyright OK. Materiał dotyczy 20 syntetycznych przykładów walidacyjnych, nie realnej skuteczności. |
+| WG-010 | Kalibracja i dobór progów | OpenCode | [raport](reports/calibration-validation.md) + JSON; `train_calibrated` (sigmoid, 5-fold `GroupKFold`, `ensemble=False`) i `compare_calibration` (`validation` only). Artefakty lokalne: `models/intent-curated.joblib`, `models/intent-calibrated.joblib`; stare `models/intent.joblib` bez zmian. Na 50 walidacyjnych: accuracy 0,84 dla obu; Brier 0,3851→0,3171, log loss 0,8063→0,6468, ECE 0,3131→0,1817. Progi skalibrowane 0,6701/0,4017: 30/50 przyjętych, 29 poprawnych (60%, 96,7%); niekalibrowane 0,4593/0,2361: 31/50, 30 poprawnych (62%, 96,8%). Cel 95% @ coverage ≥30% osiągnięty na walidacji, ale progi wybrano i oceniono na tych samych rekordach — wynik optymistyczny, nie niezależny. `test` nieużyty do dopasowania, progów ani oceny (`load_splits` czyta go tylko strukturalnie). Schema 1 nadal się wczytuje. Testy: 120 OK, 1 pominięty, pokrycie 96,95%; Ruff i Pyright OK. |
 
 ## Blokady
 
@@ -70,3 +71,4 @@ Brak.
 - 2026-12-08: WG-007 ukończone przez OpenCode. Dodano `baselines.py`, sekcję `baselines` w `evaluation.py`, testy i raport walidacyjny. Nie zmieniano routingu, progów, danych ani wag. Reguły `v2` dobierano po pierwszym przebiegu na walidacji; końcowy test pozostał odłożony.
 - 2026-12-08: WG-008 ukończone przez OpenCode na poziomie przygotowania danych. Powstał syntetyczny `data/curated/` (250 rekordów, po 50 na klasę, podział 150/50/50), karta danych i lista przeglądu. Zmiana nie trenowała modelu i nie oceniała testu; przegląd człowieka jest oznaczony jako oczekujący.
 - 2026-12-08: WG-009 ukończone przez OpenCode. Dodano `docs/learning-notes.md` z linkiem z README; przykłady liczbowe sprawdzono na istniejącym modelu. Nie zmieniano kodu, danych, progów ani CLI.
+- 2026-12-08: WG-010 ukończone przez OpenCode. Dodano kalibrację sigmoid na grupowanych foldach `train`, porównanie Brier/log loss/ECE, dobór progów na walidacji i jawny raport. Stare wagi i domyślne progi `Policy` pozostały bez zmian; `test` nie był oceniany. Progi są rekomendacją z walidacji, nie niezależną gwarancją.
