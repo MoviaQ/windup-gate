@@ -12,6 +12,7 @@ dependencies = ["scikit-learn>=1.6,<2", "joblib>=1.4,<2"]
 
 [project.optional-dependencies]
 language = ["torch>=2.6,<3", "ftfy>=6.3,<7"]
+embeddings = ["sentence-transformers>=3.4,<6"]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "pytest-cov>=6,<8", "ruff>=0.11,<1", "pyright>=1.1,<2"]
