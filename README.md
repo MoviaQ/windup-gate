@@ -13,6 +13,8 @@ przepływ decyzji i granice pierwszej wersji. Następnie zobacz
 [tablicę zadań](KANBAN.md) i [szczegółowe karty zadań](docs/tasks.md).
 [Instrukcja dla OpenCode](docs/opencode-handoff.md) zawiera kontrakt API i gotowe
 polecenie do nowej sesji. Szerszy kontekst nauki jest w [planie](plans/windup-gate-plan.md).
+Jeśli chcesz zobaczyć, jak model liczy wynik na konkretnym poleceniu, przeczytaj
+[notatnik o klasyfikatorze](docs/learning-notes.md).
 
 ## Start
 
