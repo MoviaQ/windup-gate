@@ -17,26 +17,23 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak. WG-007–010 ukończone przez OpenCode; WG-015 ukończone wcześniej.
+Brak. WG-007–013 ukończone przez OpenCode; WG-014 jest propozycją w Przeglądzie;
+WG-015 ukończone wcześniej.
 
 ## Gotowe do wzięcia
 
-Brak wolnych zadań w tym etapie. WG-011–014 są w backlogu i wymagają osobnego protokołu.
+Brak wolnych zadań. Następny krok to decyzja o zakresie WG-014.
 Detektor języka jest już zintegrowany w WG-006.
 
 ## Backlog
 
-| ID | Zadanie | Właściciel | Zależność |
-|---|---|---|---|
-| WG-010 | [Kalibracja i dobór progów na lepszych danych](docs/tasks.md#wg-010--kalibracja-i-dobór-progów) | — | WG-008; nie używać końcowego testu do strojenia |
-| WG-011 | [Pomiar czasu ładowania, p50/p95, RAM](docs/tasks.md#wg-011--czas-i-zasoby) | — | WG-005 |
-| WG-012 | [Selekcja instrukcji/narzędzi z małego katalogu](docs/tasks.md#wg-012--wybór-instrukcjinarzędzi) | — | WG-008; osobne etykiety i metryka recall |
-| WG-013 | [Porównanie z embeddingami / SetFit](docs/tasks.md#wg-013--embeddingi--setfit-jako-porównanie) | — | WG-008, WG-011 |
-| WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | — | WG-008; obecny model ma ograniczony zakres |
+Brak.
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | OpenCode | [propozycja wieloetykietowości](docs/wg-014-multilabel-proposal.md): dane v2, etykiety, kontrakt, metryki, migracja i ryzyka. Rekomendacja: najpierw wiele etykiet, potem drugi język. **Implementacja nie rozpoczęta**; czeka na decyzję Macieja. Brak zmian kodu, danych i API. |
 
 ## Gotowe
 
@@ -78,3 +75,4 @@ Brak.
 - 2026-12-08: WG-011 ukończone przez OpenCode. Dodano `benchmarks/benchmark_gate.py` i raport wydajności; pomiar lokalny, bez sieci i bez zmian aplikacji. Detektor języka zmierzono z lokalnymi wagami; bez nich skrypt jawnie zwraca „nie zmierzono”.
 - 2026-12-08: WG-012 ukończone przez OpenCode. Dodano mały katalog narzędzi, deterministyczny selektor leksykalny, zbiór zapytań walidacyjnych/testowych, testy i raport. To wskazanie kandydatów, bez wykonania narzędzi; katalog i zapytania są syntetyczne, więc wyniki nie są niezależnym benchmarkiem.
 - 2026-12-08: WG-013 ukończone przez OpenCode. Dodano opcjonalny klasyfikator embeddingowy i eksperyment porównawczy. Wynik jest negatywny dla mini-encodera na tym zbiorze; nie zmieniono domyślnego modelu ani routingu. Nowa zależność jest opcjonalna, a `uv.lock` zaktualizowany.
+- 2026-12-08: WG-014 zatrzymane na etapie propozycji. Wybrano pierwszy podproblem: wiele etykiet; drugi język odłożony. Powstała propozycja danych, kontraktu, metryk i migracji. Implementacja wymaga decyzji Macieja i osobnej karty z zakresem plików.
