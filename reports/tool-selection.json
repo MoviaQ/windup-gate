@@ -1,0 +1,749 @@
+{
+  "scope": "tool candidates only; no execution and no completed=True",
+  "catalog_version": "tool-catalog-v1",
+  "catalog": [
+    {
+      "id": "translate_text",
+      "name": "Tłumaczenie tekstu",
+      "description": "Przetłumaczenie tekstu z jednego języka na inny, w tym maila, dokumentu lub ogłoszenia.",
+      "keywords": [
+        "przetłumacz",
+        "tłumacz",
+        "przełóż",
+        "tłumaczenie"
+      ]
+    },
+    {
+      "id": "summarize_text",
+      "name": "Streszczenie tekstu",
+      "description": "Skrót, streszczenie lub najważniejsze punkty z artykułu, raportu albo rozmowy.",
+      "keywords": [
+        "streść",
+        "streszcz",
+        "podsumow",
+        "skróć",
+        "skrót"
+      ]
+    },
+    {
+      "id": "detect_language",
+      "name": "Rozpoznanie języka",
+      "description": "Ustalenie, w jakim języku napisano tekst, komentarz, mail lub dokument.",
+      "keywords": [
+        "język",
+        "jezyk",
+        "po polsku",
+        "po czesku",
+        "po angielsku"
+      ]
+    },
+    {
+      "id": "explain_code",
+      "name": "Pomoc w kodzie",
+      "description": "Wyjaśnianie i poprawianie kodu, błędów, wyjątków oraz debugowanie programu.",
+      "keywords": [
+        "błąd",
+        "blad",
+        "wyjątek",
+        "wyjatek",
+        "debug",
+        "popraw kod",
+        "wyjaśnij kod"
+      ]
+    },
+    {
+      "id": "write_tests",
+      "name": "Pisanie testów",
+      "description": "Dodawanie lub pisanie testów jednostkowych, testów API i przypadków testowych.",
+      "keywords": [
+        "test",
+        "testy",
+        "test jednostkowy",
+        "test api"
+      ]
+    },
+    {
+      "id": "format_json",
+      "name": "Formatowanie JSON",
+      "description": "Formatowanie, porządkowanie i walidacja danych w formacie JSON.",
+      "keywords": [
+        "json",
+        "sformatuj",
+        "formatowanie",
+        "walidacja json"
+      ]
+    },
+    {
+      "id": "search_web",
+      "name": "Wyszukiwanie w sieci",
+      "description": "Sprawdzenie aktualnych informacji w internecie, cen, wersji bibliotek lub wiadomości.",
+      "keywords": [
+        "w internecie",
+        "w sieci",
+        "wyszukaj",
+        "sprawdź online",
+        "szukaj w sieci"
+      ]
+    },
+    {
+      "id": "send_email",
+      "name": "Wysyłanie maila",
+      "description": "Przygotowanie i wysłanie wiadomości e-mail, odpowiedzi lub przypomnienia.",
+      "keywords": [
+        "wyślij mail",
+        "wyślij maila",
+        "wyślij e-mail",
+        "wyślij wiadomość",
+        "wyślij",
+        "wyslij"
+      ]
+    }
+  ],
+  "protocol": {
+    "threshold_values": [
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0
+    ],
+    "selection_rule": "max exact match, then completeness, recall, fewer candidates, higher threshold",
+    "k": 3,
+    "validation_count": 12,
+    "test_count": 13,
+    "final_test_evaluated_once": true
+  },
+  "threshold_selection": {
+    "selected": {
+      "threshold": 1.0,
+      "metrics": {
+        "count": 12,
+        "exact_match_rate": 1.0,
+        "recall_at_k": 1.0,
+        "completeness_rate": 1.0,
+        "abstention_rate": 0.16666666666666666,
+        "no_match_accuracy": 1.0,
+        "average_candidates": 1.0833333333333333,
+        "average_context_chars": 84.83333333333333,
+        "average_context_tokens": 11.166666666666666,
+        "full_catalog_chars": 610,
+        "full_catalog_tokens": 78,
+        "context_ratio": 0.1390710382513661,
+        "errors": []
+      }
+    },
+    "candidates": [
+      {
+        "threshold": 0.5,
+        "metrics": {
+          "count": 12,
+          "exact_match_rate": 1.0,
+          "recall_at_k": 1.0,
+          "completeness_rate": 1.0,
+          "abstention_rate": 0.16666666666666666,
+          "no_match_accuracy": 1.0,
+          "average_candidates": 1.0833333333333333,
+          "average_context_chars": 84.83333333333333,
+          "average_context_tokens": 11.166666666666666,
+          "full_catalog_chars": 610,
+          "full_catalog_tokens": 78,
+          "context_ratio": 0.1390710382513661,
+          "errors": []
+        }
+      },
+      {
+        "threshold": 1.0,
+        "metrics": {
+          "count": 12,
+          "exact_match_rate": 1.0,
+          "recall_at_k": 1.0,
+          "completeness_rate": 1.0,
+          "abstention_rate": 0.16666666666666666,
+          "no_match_accuracy": 1.0,
+          "average_candidates": 1.0833333333333333,
+          "average_context_chars": 84.83333333333333,
+          "average_context_tokens": 11.166666666666666,
+          "full_catalog_chars": 610,
+          "full_catalog_tokens": 78,
+          "context_ratio": 0.1390710382513661,
+          "errors": []
+        }
+      },
+      {
+        "threshold": 1.5,
+        "metrics": {
+          "count": 12,
+          "exact_match_rate": 0.3333333333333333,
+          "recall_at_k": 0.375,
+          "completeness_rate": 0.3333333333333333,
+          "abstention_rate": 0.75,
+          "no_match_accuracy": 1.0,
+          "average_candidates": 0.25,
+          "average_context_chars": 17.833333333333332,
+          "average_context_tokens": 2.1666666666666665,
+          "full_catalog_chars": 610,
+          "full_catalog_tokens": 78,
+          "context_ratio": 0.029234972677595627,
+          "errors": [
+            {
+              "id": "tool-val-01",
+              "text": "Przetłumacz ten mail na angielski",
+              "needed": [
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-02",
+              "text": "Streść raport i przetłumacz go na niemiecki",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-03",
+              "text": "Jaki to język?",
+              "needed": [
+                "detect_language"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-04",
+              "text": "Wyjaśnij błąd w tym kodzie Pythona",
+              "needed": [
+                "explain_code"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-07",
+              "text": "Znajdź w internecie aktualną cenę biletu",
+              "needed": [
+                "search_web"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-08",
+              "text": "Wyślij maila do klienta z podsumowaniem",
+              "needed": [
+                "send_email",
+                "summarize_text"
+              ],
+              "predicted": [
+                "send_email"
+              ],
+              "abstained": false,
+              "candidates": [
+                {
+                  "tool_id": "send_email",
+                  "score": 3.0,
+                  "matched_keywords": [
+                    "wyślij mail",
+                    "wyślij maila",
+                    "wyślij"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tool-val-11",
+              "text": "Streść raport i przygotuj prezentację",
+              "needed": [
+                "summarize_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-12",
+              "text": "Przetłumacz umowę i streść najważniejsze punkty",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 2.0,
+        "metrics": {
+          "count": 12,
+          "exact_match_rate": 0.3333333333333333,
+          "recall_at_k": 0.375,
+          "completeness_rate": 0.3333333333333333,
+          "abstention_rate": 0.75,
+          "no_match_accuracy": 1.0,
+          "average_candidates": 0.25,
+          "average_context_chars": 17.833333333333332,
+          "average_context_tokens": 2.1666666666666665,
+          "full_catalog_chars": 610,
+          "full_catalog_tokens": 78,
+          "context_ratio": 0.029234972677595627,
+          "errors": [
+            {
+              "id": "tool-val-01",
+              "text": "Przetłumacz ten mail na angielski",
+              "needed": [
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-02",
+              "text": "Streść raport i przetłumacz go na niemiecki",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-03",
+              "text": "Jaki to język?",
+              "needed": [
+                "detect_language"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-04",
+              "text": "Wyjaśnij błąd w tym kodzie Pythona",
+              "needed": [
+                "explain_code"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-07",
+              "text": "Znajdź w internecie aktualną cenę biletu",
+              "needed": [
+                "search_web"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-08",
+              "text": "Wyślij maila do klienta z podsumowaniem",
+              "needed": [
+                "send_email",
+                "summarize_text"
+              ],
+              "predicted": [
+                "send_email"
+              ],
+              "abstained": false,
+              "candidates": [
+                {
+                  "tool_id": "send_email",
+                  "score": 3.0,
+                  "matched_keywords": [
+                    "wyślij mail",
+                    "wyślij maila",
+                    "wyślij"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tool-val-11",
+              "text": "Streść raport i przygotuj prezentację",
+              "needed": [
+                "summarize_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-12",
+              "text": "Przetłumacz umowę i streść najważniejsze punkty",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 2.5,
+        "metrics": {
+          "count": 12,
+          "exact_match_rate": 0.16666666666666666,
+          "recall_at_k": 0.20833333333333334,
+          "completeness_rate": 0.16666666666666666,
+          "abstention_rate": 0.9166666666666666,
+          "no_match_accuracy": 1.0,
+          "average_candidates": 0.08333333333333333,
+          "average_context_chars": 6.083333333333333,
+          "average_context_tokens": 0.6666666666666666,
+          "full_catalog_chars": 610,
+          "full_catalog_tokens": 78,
+          "context_ratio": 0.009972677595628416,
+          "errors": [
+            {
+              "id": "tool-val-01",
+              "text": "Przetłumacz ten mail na angielski",
+              "needed": [
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-02",
+              "text": "Streść raport i przetłumacz go na niemiecki",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-03",
+              "text": "Jaki to język?",
+              "needed": [
+                "detect_language"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-04",
+              "text": "Wyjaśnij błąd w tym kodzie Pythona",
+              "needed": [
+                "explain_code"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-05",
+              "text": "Napisz testy jednostkowe dla tej funkcji",
+              "needed": [
+                "write_tests"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-06",
+              "text": "Sformatuj tego JSON-a",
+              "needed": [
+                "format_json"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-07",
+              "text": "Znajdź w internecie aktualną cenę biletu",
+              "needed": [
+                "search_web"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-08",
+              "text": "Wyślij maila do klienta z podsumowaniem",
+              "needed": [
+                "send_email",
+                "summarize_text"
+              ],
+              "predicted": [
+                "send_email"
+              ],
+              "abstained": false,
+              "candidates": [
+                {
+                  "tool_id": "send_email",
+                  "score": 3.0,
+                  "matched_keywords": [
+                    "wyślij mail",
+                    "wyślij maila",
+                    "wyślij"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tool-val-11",
+              "text": "Streść raport i przygotuj prezentację",
+              "needed": [
+                "summarize_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-12",
+              "text": "Przetłumacz umowę i streść najważniejsze punkty",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 3.0,
+        "metrics": {
+          "count": 12,
+          "exact_match_rate": 0.16666666666666666,
+          "recall_at_k": 0.20833333333333334,
+          "completeness_rate": 0.16666666666666666,
+          "abstention_rate": 0.9166666666666666,
+          "no_match_accuracy": 1.0,
+          "average_candidates": 0.08333333333333333,
+          "average_context_chars": 6.083333333333333,
+          "average_context_tokens": 0.6666666666666666,
+          "full_catalog_chars": 610,
+          "full_catalog_tokens": 78,
+          "context_ratio": 0.009972677595628416,
+          "errors": [
+            {
+              "id": "tool-val-01",
+              "text": "Przetłumacz ten mail na angielski",
+              "needed": [
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-02",
+              "text": "Streść raport i przetłumacz go na niemiecki",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-03",
+              "text": "Jaki to język?",
+              "needed": [
+                "detect_language"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-04",
+              "text": "Wyjaśnij błąd w tym kodzie Pythona",
+              "needed": [
+                "explain_code"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-05",
+              "text": "Napisz testy jednostkowe dla tej funkcji",
+              "needed": [
+                "write_tests"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-06",
+              "text": "Sformatuj tego JSON-a",
+              "needed": [
+                "format_json"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-07",
+              "text": "Znajdź w internecie aktualną cenę biletu",
+              "needed": [
+                "search_web"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-08",
+              "text": "Wyślij maila do klienta z podsumowaniem",
+              "needed": [
+                "send_email",
+                "summarize_text"
+              ],
+              "predicted": [
+                "send_email"
+              ],
+              "abstained": false,
+              "candidates": [
+                {
+                  "tool_id": "send_email",
+                  "score": 3.0,
+                  "matched_keywords": [
+                    "wyślij mail",
+                    "wyślij maila",
+                    "wyślij"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tool-val-11",
+              "text": "Streść raport i przygotuj prezentację",
+              "needed": [
+                "summarize_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            },
+            {
+              "id": "tool-val-12",
+              "text": "Przetłumacz umowę i streść najważniejsze punkty",
+              "needed": [
+                "summarize_text",
+                "translate_text"
+              ],
+              "predicted": [],
+              "abstained": true,
+              "candidates": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "validation": {
+    "count": 12,
+    "exact_match_rate": 1.0,
+    "recall_at_k": 1.0,
+    "completeness_rate": 1.0,
+    "abstention_rate": 0.16666666666666666,
+    "no_match_accuracy": 1.0,
+    "average_candidates": 1.0833333333333333,
+    "average_context_chars": 84.83333333333333,
+    "average_context_tokens": 11.166666666666666,
+    "full_catalog_chars": 610,
+    "full_catalog_tokens": 78,
+    "context_ratio": 0.1390710382513661,
+    "errors": []
+  },
+  "test": {
+    "count": 13,
+    "exact_match_rate": 0.9230769230769231,
+    "recall_at_k": 0.9230769230769231,
+    "completeness_rate": 0.9230769230769231,
+    "abstention_rate": 0.23076923076923078,
+    "no_match_accuracy": 1.0,
+    "average_candidates": 0.9230769230769231,
+    "average_context_chars": 71.23076923076923,
+    "average_context_tokens": 9.153846153846153,
+    "full_catalog_chars": 610,
+    "full_catalog_tokens": 78,
+    "context_ratio": 0.1167717528373266,
+    "errors": [
+      {
+        "id": "tool-test-13",
+        "text": "Zrób z tego krótszą wersję",
+        "needed": [
+          "summarize_text"
+        ],
+        "predicted": [],
+        "abstained": true,
+        "candidates": []
+      }
+    ]
+  },
+  "whole_catalog": {
+    "validation": {
+      "count": 12,
+      "exact_match_rate": 0.0,
+      "recall_at_k": 0.8333333333333334,
+      "completeness_rate": 1.0,
+      "abstention_rate": 0.0,
+      "no_match_accuracy": 0.0,
+      "average_candidates": 8.0,
+      "average_context_chars": 610.0,
+      "average_context_tokens": 78.0,
+      "full_catalog_chars": 610,
+      "full_catalog_tokens": 78,
+      "context_ratio": 1.0
+    },
+    "test": {
+      "count": 13,
+      "exact_match_rate": 0.0,
+      "recall_at_k": 0.8461538461538461,
+      "completeness_rate": 1.0,
+      "abstention_rate": 0.0,
+      "no_match_accuracy": 0.0,
+      "average_candidates": 8.0,
+      "average_context_chars": 610.0,
+      "average_context_tokens": 78.0,
+      "full_catalog_chars": 610,
+      "full_catalog_tokens": 78,
+      "context_ratio": 1.0
+    }
+  },
+  "limitations": [
+    "Synthetic catalog and queries authored together; 100% exact on validation is not independent evidence.",
+    "Small test set (13 queries); one hard paraphrase fails.",
+    "The catalog has eight items; results may not scale to a larger catalog.",
+    "Selection is lexical; it does not execute tools and does not create completed=True.",
+    "Context cost is measured in characters and whitespace tokens of descriptions, not provider tokenizer tokens."
+  ]
+}

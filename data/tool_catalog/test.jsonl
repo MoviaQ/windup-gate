@@ -1,0 +1,13 @@
+{"id": "tool-test-01", "text": "Przetłumacz ogłoszenie na czeski", "needed": ["translate_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-02", "text": "Streść notatki ze spotkania", "needed": ["summarize_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-03", "text": "Rozpoznaj język tego komentarza", "needed": ["detect_language"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-04", "text": "Popraw błąd w funkcji JavaScript", "needed": ["explain_code"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-05", "text": "Dodaj testy do klasy w Pythonie", "needed": ["write_tests"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-06", "text": "Uporządkuj formatowanie pliku JSON", "needed": ["format_json"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-07", "text": "Sprawdź w sieci najnowsze wersje bibliotek", "needed": ["search_web"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-08", "text": "Wyślij przypomnienie mailem", "needed": ["send_email"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-09", "text": "Ułóż plan wycieczki do Lizbony", "needed": [], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-10", "text": "Policz sumę liczb", "needed": [], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-11", "text": "Przetłumacz umowę i streść najważniejsze punkty", "needed": ["translate_text", "summarize_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-12", "text": "Streść wątek i wyślij odpowiedź mailem", "needed": ["summarize_text", "send_email"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-13", "text": "Zrób z tego krótszą wersję", "needed": ["summarize_text"], "source": "synthetic-opencode-tool-v1"}

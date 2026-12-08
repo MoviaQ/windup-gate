@@ -1,0 +1,12 @@
+{"id": "tool-val-01", "text": "Przetłumacz ten mail na angielski", "needed": ["translate_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-02", "text": "Streść raport i przetłumacz go na niemiecki", "needed": ["summarize_text", "translate_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-03", "text": "Jaki to język?", "needed": ["detect_language"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-04", "text": "Wyjaśnij błąd w tym kodzie Pythona", "needed": ["explain_code"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-05", "text": "Napisz testy jednostkowe dla tej funkcji", "needed": ["write_tests"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-06", "text": "Sformatuj tego JSON-a", "needed": ["format_json"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-07", "text": "Znajdź w internecie aktualną cenę biletu", "needed": ["search_web"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-08", "text": "Wyślij maila do klienta z podsumowaniem", "needed": ["send_email", "summarize_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-09", "text": "Jaka jest pogoda w weekend?", "needed": [], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-10", "text": "Napisz wiersz o jesieni", "needed": [], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-11", "text": "Streść raport i przygotuj prezentację", "needed": ["summarize_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-val-12", "text": "Przetłumacz umowę i streść najważniejsze punkty", "needed": ["translate_text", "summarize_text"], "source": "synthetic-opencode-tool-v1"}

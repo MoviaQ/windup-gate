@@ -1,0 +1,54 @@
+{
+  "version": "tool-catalog-v1",
+  "description": "Mały syntetyczny katalog narzędzi do ćwiczenia selekcji. Opisy są jawne i lokalne; katalog nie wykonuje narzędzi.",
+  "tools": [
+    {
+      "id": "translate_text",
+      "name": "Tłumaczenie tekstu",
+      "description": "Przetłumaczenie tekstu z jednego języka na inny, w tym maila, dokumentu lub ogłoszenia.",
+      "keywords": ["przetłumacz", "tłumacz", "przełóż", "tłumaczenie"]
+    },
+    {
+      "id": "summarize_text",
+      "name": "Streszczenie tekstu",
+      "description": "Skrót, streszczenie lub najważniejsze punkty z artykułu, raportu albo rozmowy.",
+      "keywords": ["streść", "streszcz", "podsumow", "skróć", "skrót"]
+    },
+    {
+      "id": "detect_language",
+      "name": "Rozpoznanie języka",
+      "description": "Ustalenie, w jakim języku napisano tekst, komentarz, mail lub dokument.",
+      "keywords": ["język", "jezyk", "po polsku", "po czesku", "po angielsku"]
+    },
+    {
+      "id": "explain_code",
+      "name": "Pomoc w kodzie",
+      "description": "Wyjaśnianie i poprawianie kodu, błędów, wyjątków oraz debugowanie programu.",
+      "keywords": ["błąd", "blad", "wyjątek", "wyjatek", "debug", "popraw kod", "wyjaśnij kod"]
+    },
+    {
+      "id": "write_tests",
+      "name": "Pisanie testów",
+      "description": "Dodawanie lub pisanie testów jednostkowych, testów API i przypadków testowych.",
+      "keywords": ["test", "testy", "test jednostkowy", "test api"]
+    },
+    {
+      "id": "format_json",
+      "name": "Formatowanie JSON",
+      "description": "Formatowanie, porządkowanie i walidacja danych w formacie JSON.",
+      "keywords": ["json", "sformatuj", "formatowanie", "walidacja json"]
+    },
+    {
+      "id": "search_web",
+      "name": "Wyszukiwanie w sieci",
+      "description": "Sprawdzenie aktualnych informacji w internecie, cen, wersji bibliotek lub wiadomości.",
+      "keywords": ["w internecie", "w sieci", "wyszukaj", "sprawdź online", "szukaj w sieci"]
+    },
+    {
+      "id": "send_email",
+      "name": "Wysyłanie maila",
+      "description": "Przygotowanie i wysłanie wiadomości e-mail, odpowiedzi lub przypomnienia.",
+      "keywords": ["wyślij mail", "wyślij maila", "wyślij e-mail", "wyślij wiadomość", "wyślij", "wyslij"]
+    }
+  ]
+}
