@@ -1,0 +1,50 @@
+{"id": "curated-code_help-00-0", "text": "Wyjaśnij błąd w tym kodzie Pythona", "label": "code_help", "group_id": "curated-code_help-00", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-00-1", "text": "Pomóż mi zrozumieć ten błąd Pythona", "label": "code_help", "group_id": "curated-code_help-00", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-03-0", "text": "Zrefaktoryzuj tę klasę JavaScript", "label": "code_help", "group_id": "curated-code_help-03", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-03-1", "text": "Podziel tę klasę JavaScript na mniejsze moduły", "label": "code_help", "group_id": "curated-code_help-03", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-08-0", "text": "Pomóż debugować aplikację w Javie", "label": "code_help", "group_id": "curated-code_help-08", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-08-1", "text": "Znajdź przyczynę wyjątku w Javie", "label": "code_help", "group_id": "curated-code_help-08", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-15-0", "text": "Popraw literówkę w nazwie zmiennej", "label": "code_help", "group_id": "curated-code_help-15", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-15-1", "text": "Zmień nazwę zmiennej na poprawną", "label": "code_help", "group_id": "curated-code_help-15", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-17-0", "text": "Sprawdź, czy ta funkcja ma wyciek pamięci", "label": "code_help", "group_id": "curated-code_help-17", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-code_help-17-1", "text": "Znajdź wyciek pamięci w kodzie", "label": "code_help", "group_id": "curated-code_help-17", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-02-0", "text": "Czy to norweski czy szwedzki?", "label": "detect_language", "group_id": "curated-detect_language-02", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-02-1", "text": "Rozpoznaj, czy tekst jest norweski czy szwedzki", "label": "detect_language", "group_id": "curated-detect_language-02", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-06-0", "text": "Czy to turecki czy azerski?", "label": "detect_language", "group_id": "curated-detect_language-06", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-06-1", "text": "Rozpoznaj, czy tekst jest turecki czy azerski", "label": "detect_language", "group_id": "curated-detect_language-06", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-10-0", "text": "Powiedz mi, jakim językiem jest ten komentarz", "label": "detect_language", "group_id": "curated-detect_language-10", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-10-1", "text": "Jaki język ma ten komentarz?", "label": "detect_language", "group_id": "curated-detect_language-10", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-12-0", "text": "Czy tekst jest francuski czy hiszpański?", "label": "detect_language", "group_id": "curated-detect_language-12", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-12-1", "text": "Odgadnij język tekstu", "label": "detect_language", "group_id": "curated-detect_language-12", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-13-0", "text": "W jakim języku jest tytuł piosenki?", "label": "detect_language", "group_id": "curated-detect_language-13", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-detect_language-13-1", "text": "Rozpoznaj język tytułu piosenki", "label": "detect_language", "group_id": "curated-detect_language-13", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-01-0", "text": "Napisz przepis na ciasto", "label": "other", "group_id": "curated-other-01", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-01-1", "text": "Podaj przepis na obiad", "label": "other", "group_id": "curated-other-01", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-03-0", "text": "Streść raport i przygotuj prezentację", "label": "other", "group_id": "curated-other-03", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-03-1", "text": "Podsumuj raport, a następnie zrób z niego slajdy", "label": "other", "group_id": "curated-other-03", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-11-0", "text": "Napisz podanie o urlop", "label": "other", "group_id": "curated-other-11", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-11-1", "text": "Przygotuj wniosek o urlop", "label": "other", "group_id": "curated-other-11", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-16-0", "text": "Jakie są najlepsze restauracje w Krakowie?", "label": "other", "group_id": "curated-other-16", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-16-1", "text": "Poleć hotel w Gdańsku", "label": "other", "group_id": "curated-other-16", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-18-0", "text": "Policz, ile to będzie kosztować", "label": "other", "group_id": "curated-other-18", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-other-18-1", "text": "Oblicz budżet projektu", "label": "other", "group_id": "curated-other-18", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-06-0", "text": "Podsumuj ten wątek na forum", "label": "summarize", "group_id": "curated-summarize-06", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-06-1", "text": "Streść wątek z forum", "label": "summarize", "group_id": "curated-summarize-06", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-07-0", "text": "Skróć opis produktu do trzech punktów", "label": "summarize", "group_id": "curated-summarize-07", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-07-1", "text": "Przedstaw opis produktu w trzech punktach", "label": "summarize", "group_id": "curated-summarize-07", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-08-0", "text": "Streść recenzję w dwóch akapitach", "label": "summarize", "group_id": "curated-summarize-08", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-08-1", "text": "Zrób streszczenie recenzji", "label": "summarize", "group_id": "curated-summarize-08", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-13-0", "text": "Streść instrukcję obsługi", "label": "summarize", "group_id": "curated-summarize-13", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-13-1", "text": "Zrób streszczenie instrukcji obsługi", "label": "summarize", "group_id": "curated-summarize-13", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-19-0", "text": "Wypisz główne tezy eseju", "label": "summarize", "group_id": "curated-summarize-19", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-summarize-19-1", "text": "Streść tezy eseju", "label": "summarize", "group_id": "curated-summarize-19", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-00-0", "text": "Przetłumacz ten tekst na angielski", "label": "translate", "group_id": "curated-translate-00", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-00-1", "text": "Przełóż tekst na angielski", "label": "translate", "group_id": "curated-translate-00", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-08-0", "text": "Jak powiedzieć „dziękuję” po japońsku?", "label": "translate", "group_id": "curated-translate-08", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-08-1", "text": "Przetłumacz „dziękuję” na japoński", "label": "translate", "group_id": "curated-translate-08", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-15-0", "text": "Przetłumacz podtytuły na angielski", "label": "translate", "group_id": "curated-translate-15", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-15-1", "text": "Zrób angielskie tłumaczenie podtytułów", "label": "translate", "group_id": "curated-translate-15", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-18-0", "text": "Przetłumacz SMS na polski", "label": "translate", "group_id": "curated-translate-18", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-18-1", "text": "Tłumaczenie SMS-a na polski", "label": "translate", "group_id": "curated-translate-18", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-19-0", "text": "Jak brzmi ten zwrot po włosku?", "label": "translate", "group_id": "curated-translate-19", "source": "synthetic-opencode-curated-v1"}
+{"id": "curated-translate-19-1", "text": "Przetłumacz zwrot na włoski", "label": "translate", "group_id": "curated-translate-19", "source": "synthetic-opencode-curated-v1"}

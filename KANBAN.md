@@ -17,16 +17,15 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak. WG-007 ukończone przez OpenCode; WG-015 ukończone wcześniej.
+Brak. WG-007 i WG-008 ukończone przez OpenCode; WG-015 ukończone wcześniej.
 
 ## Gotowe do wzięcia
 
-Zadania poniżej można przejąć. WG-008 i WG-009 są wolne.
+Zadania poniżej można przejąć. WG-009 jest wolne.
 Detektor języka jest już zintegrowany w WG-006.
 
 | ID | Zadanie | Właściciel | Zakres | Zależność / odbiór |
 |---|---|---|---|---|
-| WG-008 | [Rozbudowa danych i przegląd etykiet](docs/tasks.md#wg-008--rozbudowa-danych-i-przegląd-etykiet) | — | `data/curated/`, `docs/dataset-card.md`, `docs/data-review.md` | WG-002; pochodzenie, grupowanie parafraz, osobny odłożony test; jawny status przeglądu |
 | WG-009 | [Notatnik „jak działa nasz klasyfikator”](docs/tasks.md#wg-009--jak-działa-nasz-klasyfikator) | — | `docs/learning-notes.md`, link z README | WG-003; cechy, wagi, trening i predykcja na przykładzie; sprawdzone fragmenty |
 
 ## Backlog
@@ -56,10 +55,11 @@ Brak.
 | WG-006 | Integracja istniejącego `MoviaQ/windup-language-recog` | Codex | `reports/language-integration.md`; 83 testy z rzeczywistymi wagami OK, pokrycie 99,24%; CLI zwraca `local` i język; zachowane `und`, brak sieci i treningu |
 | WG-015 | Rozpisanie zakresu i kart zadań dla OpenCode | Codex | `docs/project-scope.md`, karty WG-007–014 w `docs/tasks.md`, nowa instrukcja przejęcia i prompt; 43 lokalne linki/kotwice sprawdzone, `git diff --check` OK. Tylko dokumentacja; kod, dane i wagi bez zmian. Brak nowych pomiarów jakości AI. |
 | WG-007 | Baseline regułowy | OpenCode | [raport](reports/rule-baseline-validation.md) + JSON; reguły `keyword-rules-v2` na walidacji: accuracy 70% (14/20), macro-F1 0,7112, `non_other_coverage` 55% (11/20), `non_other_accuracy` 90,9% (10/11). Model: 70%, macro-F1 0,6976; najczęstsza klasa z `train`: 20%. Testy: 100 OK, 1 pominięty, pokrycie 99,34%; Ruff i Pyright OK. Routing i wagi bez zmian. Końcowy `test` nie był czytany ani oceniany. Reguły `v2` dobierano po pierwszym przebiegu na walidacji (`v1` 10/20); wynik nie jest niezależną oceną końcową. |
+| WG-008 | Rozbudowa danych i przegląd etykiet | OpenCode | `data/curated/` (`synthetic-opencode-curated-v1`): 250 rekordów, po 50 na klasę; podział 150/50/50 (30/10/10 na klasę), 75/25/25 grup; [manifest](data/curated/manifest.json) i [build.py](data/curated/build.py) odtwarzają pliki z seedem 20261208. Fingerprinty: train `8d5649c0d8ec…`, validation `df1cd2e40b3b…`, test `8f73ef8229ea…`. `load_splits()` OK: wszystkie klasy w podziałach, 0 przeciekających grup, 0 duplikatów, 0 wspólnych tekstów z demo. Dokumentacja: [karta danych](docs/dataset-card.md) i [przegląd](docs/data-review.md). **Przegląd człowieka: oczekuje**; zbiór jest syntetyczny, więc nie dowodzi jakości na rzeczywistych wiadomościach. Nie trenowano nowego modelu i nie oceniano końcowego testu. |
 
 ## Blokady
 
-- Brak rzeczywistych danych użytkownika. Przykłady demo są syntetyczne i służą uruchomieniu procesu.
+- Brak rzeczywistych danych użytkownika. Przykłady demo i `data/curated/` są syntetyczne i służą uruchomieniu procesu; przegląd etykiet curated przez człowieka nadal oczekuje.
 - Lokalna identyfikacja języka wymaga jawnego skonfigurowania źródeł i wag istniejącego detektora; setup w README.
 - Model demo nie spełnia docelowej jakości: macro-F1 0,6976, zaakceptowane 2/20, poprawne 1/2. Wysokie score może być błędne.
 
@@ -71,3 +71,4 @@ Brak.
 - 2026-10-10: WG-006 ukończone przez Codex; użyto istniejącego repo i wag użytkownika, bez budowy nowego detektora. Commity `ae9fb58`, `e73e04f`, `33925ba` opisują integrację i testy; `5058035` dodaje wyjaśniony fallback niezgodnego checkpointu.
 - 2026-10-10: WG-015 ukończone; rozdzielono opis projektu, wymagania zadań i instrukcję OpenCode. WG-007–009 nadal wolne; nie przypisano pracy automatycznie.
 - 2026-12-08: WG-007 ukończone przez OpenCode. Dodano `baselines.py`, sekcję `baselines` w `evaluation.py`, testy i raport walidacyjny. Nie zmieniano routingu, progów, danych ani wag. Reguły `v2` dobierano po pierwszym przebiegu na walidacji; końcowy test pozostał odłożony.
+- 2026-12-08: WG-008 ukończone przez OpenCode na poziomie przygotowania danych. Powstał syntetyczny `data/curated/` (250 rekordów, 50/50/50 podział), karta danych i lista przeglądu. Zmiana nie trenowała modelu i nie oceniała testu; przegląd człowieka jest oznaczony jako oczekujący.
