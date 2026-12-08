@@ -1,0 +1,352 @@
+{
+  "scope": "intent classification only; not end-to-end task completion",
+  "split": "validation",
+  "count": 20,
+  "data_sources": [
+    "synthetic-codex-demo-v1"
+  ],
+  "split_fingerprint": "5191ff8ccc1aed3626a86cd19587d0bb79c4c433f9bfd4089a5265fce4e8950e",
+  "model_metadata": {
+    "model_version": "tfidf-logreg-v1-c1891f61595d",
+    "train_fingerprint": "c1891f61595dbfab3de684b11ae2917bb3a385a28f9986a0d14aebe863a6262e",
+    "train_count": 60,
+    "train_class_counts": {
+      "detect_language": 12,
+      "translate": 12,
+      "summarize": 12,
+      "code_help": 12,
+      "other": 12
+    },
+    "majority_label": "detect_language",
+    "data_sources": [
+      "synthetic-codex-demo-v1"
+    ],
+    "seed": 42,
+    "sklearn_version": "1.9.1",
+    "python_version": "3.13.5",
+    "created_at_utc": "2026-10-09T08:40:53.022763+00:00",
+    "score_kind": "uncalibrated_probability",
+    "config": {
+      "ngram_range": [
+        1,
+        2
+      ],
+      "sublinear_tf": true,
+      "C": 4.0
+    }
+  },
+  "policy": {
+    "min_score": 0.6,
+    "min_margin": 0.15
+  },
+  "labels": [
+    "code_help",
+    "detect_language",
+    "other",
+    "summarize",
+    "translate"
+  ],
+  "macro_f1": 0.6976190476190476,
+  "classification_report": {
+    "code_help": {
+      "precision": 0.6,
+      "recall": 0.75,
+      "f1-score": 0.6666666666666666,
+      "support": 4.0
+    },
+    "detect_language": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1-score": 0.75,
+      "support": 4.0
+    },
+    "other": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1-score": 0.75,
+      "support": 4.0
+    },
+    "summarize": {
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1-score": 0.75,
+      "support": 4.0
+    },
+    "translate": {
+      "precision": 0.6666666666666666,
+      "recall": 0.5,
+      "f1-score": 0.5714285714285714,
+      "support": 4.0
+    },
+    "accuracy": 0.7,
+    "macro avg": {
+      "precision": 0.7033333333333334,
+      "recall": 0.7,
+      "f1-score": 0.6976190476190476,
+      "support": 20.0
+    },
+    "weighted avg": {
+      "precision": 0.7033333333333334,
+      "recall": 0.7,
+      "f1-score": 0.6976190476190476,
+      "support": 20.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      3,
+      0,
+      1,
+      0,
+      0
+    ],
+    [
+      1,
+      3,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      3,
+      0,
+      1
+    ],
+    [
+      1,
+      0,
+      0,
+      3,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      1,
+      2
+    ]
+  ],
+  "majority_accuracy": 0.2,
+  "accepted_count": 2,
+  "accepted_correct": 1,
+  "coverage": 0.1,
+  "accepted_accuracy": 0.5,
+  "errors": [
+    {
+      "id": "demo-detect_language-07-1",
+      "expected": "detect_language",
+      "predicted": "code_help",
+      "score": 0.2779145630476346,
+      "accepted": false
+    },
+    {
+      "id": "demo-translate-06-0",
+      "expected": "translate",
+      "predicted": "summarize",
+      "score": 0.3223690046555223,
+      "accepted": false
+    },
+    {
+      "id": "demo-translate-07-0",
+      "expected": "translate",
+      "predicted": "detect_language",
+      "score": 0.4127788812572731,
+      "accepted": false
+    },
+    {
+      "id": "demo-summarize-07-1",
+      "expected": "summarize",
+      "predicted": "code_help",
+      "score": 0.3770870989922952,
+      "accepted": false
+    },
+    {
+      "id": "demo-code_help-07-0",
+      "expected": "code_help",
+      "predicted": "other",
+      "score": 0.22242246570840607,
+      "accepted": false
+    },
+    {
+      "id": "demo-other-07-1",
+      "expected": "other",
+      "predicted": "translate",
+      "score": 0.7928182433903492,
+      "accepted": true
+    }
+  ],
+  "baselines": {
+    "majority": {
+      "method": "most_frequent_label",
+      "label": "detect_language",
+      "source": "train",
+      "count": 20,
+      "accuracy": 0.2
+    },
+    "keyword": {
+      "method": "deterministic_keyword_rules",
+      "rules_version": "keyword-rules-v2",
+      "count": 20,
+      "accuracy": 0.7,
+      "macro_f1": 0.7111721611721611,
+      "classification_report": {
+        "code_help": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6666666666666666,
+          "support": 4.0
+        },
+        "detect_language": {
+          "precision": 0.75,
+          "recall": 0.75,
+          "f1-score": 0.75,
+          "support": 4.0
+        },
+        "other": {
+          "precision": 0.4444444444444444,
+          "recall": 1.0,
+          "f1-score": 0.6153846153846154,
+          "support": 4.0
+        },
+        "summarize": {
+          "precision": 1.0,
+          "recall": 0.75,
+          "f1-score": 0.8571428571428571,
+          "support": 4.0
+        },
+        "translate": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6666666666666666,
+          "support": 4.0
+        },
+        "accuracy": 0.7,
+        "macro avg": {
+          "precision": 0.8388888888888889,
+          "recall": 0.7,
+          "f1-score": 0.7111721611721611,
+          "support": 20.0
+        },
+        "weighted avg": {
+          "precision": 0.8388888888888889,
+          "recall": 0.7,
+          "f1-score": 0.7111721611721611,
+          "support": 20.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          2,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          3,
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          4,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          3,
+          0
+        ],
+        [
+          0,
+          1,
+          1,
+          0,
+          2
+        ]
+      ],
+      "non_other_count": 11,
+      "non_other_coverage": 0.55,
+      "non_other_accuracy": 0.9090909090909091,
+      "errors": [
+        {
+          "id": "demo-detect_language-07-0",
+          "expected": "detect_language",
+          "predicted": "other",
+          "reason": "no_match",
+          "matched_rule_ids": [],
+          "matches": []
+        },
+        {
+          "id": "demo-translate-06-0",
+          "expected": "translate",
+          "predicted": "other",
+          "reason": "no_match",
+          "matched_rule_ids": [],
+          "matches": []
+        },
+        {
+          "id": "demo-translate-07-0",
+          "expected": "translate",
+          "predicted": "detect_language",
+          "reason": "single_intent",
+          "matched_rule_ids": [
+            "detect_language.language_adverb"
+          ],
+          "matches": [
+            {
+              "rule_id": "detect_language.language_adverb",
+              "label": "detect_language",
+              "text": "polsku",
+              "negated": false
+            }
+          ]
+        },
+        {
+          "id": "demo-summarize-07-1",
+          "expected": "summarize",
+          "predicted": "other",
+          "reason": "no_match",
+          "matched_rule_ids": [],
+          "matches": []
+        },
+        {
+          "id": "demo-code_help-06-0",
+          "expected": "code_help",
+          "predicted": "other",
+          "reason": "no_match",
+          "matched_rule_ids": [],
+          "matches": []
+        },
+        {
+          "id": "demo-code_help-06-1",
+          "expected": "code_help",
+          "predicted": "other",
+          "reason": "no_match",
+          "matched_rule_ids": [],
+          "matches": []
+        }
+      ],
+      "notes": [
+        "A rule match is not a calibrated probability or policy acceptance.",
+        "non_other_coverage counts rule outputs other than 'other'; it is not the model acceptance rate and it is not task completion.",
+        "Negation is detected only in the word directly before a match."
+      ]
+    }
+  },
+  "limitations": [
+    "Scores are uncalibrated; thresholds are illustrative, not a safety guarantee.",
+    "Synthetic examples cannot establish real-world accuracy or LLM cost savings.",
+    "Accepted intent predictions do not imply that Gate has completed a task.",
+    "Keyword rules are hand-written heuristics with adjacent-word negation; conflicting tasks become 'other'."
+  ]
+}

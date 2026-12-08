@@ -8,8 +8,11 @@ decyzję `assist` lub `fallback`. Opcjonalny adapter istniejącego
 potrafi też zakończyć rozpoznawanie języka lokalnie: `local`, `completed=true`.
 Gate nie generuje odpowiedzi i nie wywołuje zewnętrznych API.
 
-Zobacz [tablicę zadań](KANBAN.md), [plan nauki](plans/windup-gate-plan.md)
-i [instrukcję przejęcia pracy w OpenCode](docs/opencode-handoff.md).
+Zacznij od [zakresu projektu](docs/project-scope.md): wyjaśnia cel, obecny stan,
+przepływ decyzji i granice pierwszej wersji. Następnie zobacz
+[tablicę zadań](KANBAN.md) i [szczegółowe karty zadań](docs/tasks.md).
+[Instrukcja dla OpenCode](docs/opencode-handoff.md) zawiera kontrakt API i gotowe
+polecenie do nowej sesji. Szerszy kontekst nauki jest w [planie](plans/windup-gate-plan.md).
 
 ## Start
 

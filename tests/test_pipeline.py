@@ -11,6 +11,7 @@ from windup_gate.data import load_splits
 from windup_gate.evaluation import evaluate
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.training import train
+from windup_gate.types import LABELS
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -52,6 +53,40 @@ def test_zero_coverage_has_null_selective_accuracy(artifact):
     report = evaluate(DATA, artifact, min_score=1.0)
     assert report["accepted_count"] == 0
     assert report["accepted_accuracy"] is None
+
+
+def test_evaluation_includes_keyword_baseline(artifact):
+    report = evaluate(DATA, artifact, split="validation")
+    keyword = report["baselines"]["keyword"]
+    assert keyword["rules_version"]
+    assert keyword["count"] == report["count"]
+    assert 0 <= keyword["accuracy"] <= 1
+    assert 0 <= keyword["macro_f1"] <= 1
+    assert len(keyword["confusion_matrix"]) == len(LABELS)
+    assert keyword["classification_report"]["macro avg"]
+    assert keyword["non_other_count"] >= 0
+    assert 0 <= keyword["non_other_coverage"] <= 1
+    assert keyword["errors"]
+    for error in keyword["errors"]:
+        assert isinstance(error["matched_rule_ids"], list)
+        assert isinstance(error["matches"], list)
+    majority = report["baselines"]["majority"]
+    assert majority["source"] == "train"
+    assert majority["accuracy"] == report["majority_accuracy"]
+
+
+def test_keyword_baseline_zero_non_other_has_null_accuracy(tmp_path):
+    from test_data import write_splits
+
+    directory = write_splits(tmp_path)
+    model_path = tmp_path / "intent.joblib"
+    train(directory, model_path)
+    report = evaluate(directory, model_path, split="validation")
+    keyword = report["baselines"]["keyword"]
+    assert keyword["non_other_count"] == 0
+    assert keyword["non_other_coverage"] == 0
+    assert keyword["non_other_accuracy"] is None
+    assert all(error["predicted"] == "other" for error in keyword["errors"])
 
 
 def test_loader_rejects_missing_and_invalid_models(tmp_path):

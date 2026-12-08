@@ -1,0 +1,94 @@
+import re
+
+import pytest
+
+from windup_gate.baselines import RULES_VERSION, KeywordRule, classify
+from windup_gate.types import LABELS
+
+
+@pytest.mark.parametrize(
+    "text,label",
+    [
+        ("Przetłumacz wiadomość na angielski", "translate"),
+        ("Streść ten artykuł w trzech zdaniach", "summarize"),
+        ("W jakim języku napisano tę wiadomość?", "detect_language"),
+        ("Wytłumacz błąd w funkcji Pythona", "code_help"),
+    ],
+)
+def test_single_intents_return_one_label(text, label):
+    result = classify(text)
+    assert result.label == label
+    assert result.reason == "single_intent"
+    assert result.matches
+    assert {match.label for match in result.matches} == {label}
+
+
+def test_result_has_rules_version_and_taxonomy_label():
+    result = classify("Przetłumacz ten list")
+    assert result.rules_version == RULES_VERSION
+    assert result.label in LABELS
+
+
+@pytest.mark.parametrize("text", ["", "   ", "qxzvjk 987654321"])
+def test_empty_or_unknown_text_is_other(text):
+    result = classify(text)
+    assert result.label == "other"
+    assert result.reason == "no_match"
+    assert result.matches == ()
+
+
+def test_several_tasks_are_a_conflict():
+    result = classify("Przetłumacz raport i streść go")
+    assert result.label == "other"
+    assert result.reason == "conflict"
+    assert {match.rule_id for match in result.matches} >= {
+        "translate.request",
+        "summarize.verb",
+    }
+
+
+def test_adjacent_negation_drops_a_translation_request():
+    result = classify("Nie tłumacz tekstu, tylko wymyśl tytuł")
+    assert result.label == "other"
+    assert result.reason == "negated_match"
+    assert any(match.rule_id == "translate.request" and match.negated for match in result.matches)
+
+
+def test_zamiast_marks_a_negated_task():
+    result = classify("Zamiast tłumaczenia zaproponuj tytuł")
+    assert result.label == "other"
+    assert result.reason == "negated_match"
+
+
+def test_negated_task_does_not_hide_a_second_task():
+    result = classify("Nie tłumacz raportu, tylko go streść")
+    assert result.label == "summarize"
+    assert result.reason == "single_intent"
+
+
+def test_case_and_word_boundaries():
+    assert classify("PRZETŁUMACZ TEN LIST").label == "translate"
+    assert classify("nietłumacz").label == "other"
+    assert classify("Xkod").label == "other"
+
+
+def test_language_target_after_na_is_not_detection():
+    result = classify("Przetłumacz ogłoszenie na język angielski")
+    assert result.label == "translate"
+    assert result.reason == "single_intent"
+
+
+def test_rule_outside_taxonomy_falls_back_to_other(monkeypatch):
+    rule = KeywordRule("test.invented", "invented", re.compile(r"(?<!\w)wynalazek\w*"))
+    monkeypatch.setattr("windup_gate.baselines.RULES", (rule,))
+    result = classify("wynalazek")
+    assert result.label == "other"
+    assert result.reason == "unknown_label"
+
+
+def test_classification_is_deterministic():
+    text = "Przetłumacz raport i streść go"
+    first = classify(text)
+    second = classify(text)
+    assert first == second
+    assert first.matches == second.matches

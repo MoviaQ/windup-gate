@@ -1,7 +1,9 @@
 # WindUp Gate — wskazówki dla Codex i OpenCode
 
-Projekt edukacyjny w Pythonie. Najpierw przeczytaj `README.md`, `KANBAN.md` i dokumentację
-interfejsów w `docs/opencode-handoff.md`.
+Projekt edukacyjny w Pythonie. Najpierw przeczytaj `README.md`, `docs/project-scope.md`,
+`KANBAN.md`, dokumentację interfejsów w `docs/opencode-handoff.md` oraz kartę
+wybranego zadania w `docs/tasks.md`. Karty opisują wymagania; tablica określa status
+i właściciela. Nie implementuj całego backlogu w ramach jednego zadania.
 
 ## Wspólna praca
 
