@@ -1,0 +1,139 @@
+{
+  "config": {
+    "model": "../windup-gate/models/intent.joblib",
+    "language_model": "nie zmierzono",
+    "process_repeats": 30,
+    "load_repeats": 30,
+    "predict_repeats": 200,
+    "warmup": 10,
+    "warmed_runs": 3,
+    "network": "none (local only, no LLM)"
+  },
+  "inputs": [
+    {
+      "id": "short-translate",
+      "text": "Przetłumacz proszę tę wiadomość na angielski.",
+      "chars": 45
+    },
+    {
+      "id": "short-code",
+      "text": "Pomóż mi naprawić błąd w funkcji sortującej listę.",
+      "chars": 50
+    },
+    {
+      "id": "short-summarize",
+      "text": "Streść ten akapit w dwóch zdaniach dla kolegi.",
+      "chars": 46
+    },
+    {
+      "id": "medium-detect",
+      "text": "Jaki to język? Sprawdź proszę poniższy krótki tekst.",
+      "chars": 52
+    },
+    {
+      "id": "medium-other",
+      "text": "Przypomnij mi jutro rano o spotkaniu z zespołem o dziewiątej.",
+      "chars": 61
+    },
+    {
+      "id": "long-translate",
+      "text": "Przetłumacz na angielski: to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. to jest zdanie testowe. ",
+      "chars": 506
+    },
+    {
+      "id": "long-code",
+      "text": "Wyjaśnij jak działa pętla: for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): for i in range(n): ",
+      "chars": 597
+    }
+  ],
+  "input_lengths": {
+    "short-translate": 45,
+    "short-code": 50,
+    "short-summarize": 46,
+    "medium-detect": 52,
+    "medium-other": 61,
+    "long-translate": 506,
+    "long-code": 597
+  },
+  "process_startup_ms": {
+    "count": 30,
+    "p50_ms": 15.546933747828007,
+    "p95_ms": 21.813107188791037,
+    "mean_ms": 16.49278498565157,
+    "min_ms": 14.704274013638496,
+    "max_ms": 21.94754406809807
+  },
+  "import_app_ms": {
+    "count": 30,
+    "p50_ms": 1611.06672976166,
+    "p95_ms": 1830.3403770551085,
+    "mean_ms": 1590.980840784808,
+    "min_ms": 1422.2336770035326,
+    "max_ms": 1943.0084838531911
+  },
+  "load_intent_ms": {
+    "count": 30,
+    "p50_ms": 2.2946149110794067,
+    "p95_ms": 2.5001387111842632,
+    "mean_ms": 4.722015094012022,
+    "min_ms": 2.2486248053610325,
+    "max_ms": 74.58864385262132
+  },
+  "cold_first_predict_ms": {
+    "count": 30,
+    "p50_ms": 0.935,
+    "p95_ms": 1.413,
+    "mean_ms": 1.0051,
+    "min_ms": 0.9,
+    "max_ms": 1.643
+  },
+  "warmed_predict_ms": [
+    {
+      "count": 200,
+      "p50_ms": 0.794554129242897,
+      "p95_ms": 1.0439720936119556,
+      "mean_ms": 0.8325158921070397,
+      "min_ms": 0.7447660900652409,
+      "max_ms": 1.335655339062214
+    },
+    {
+      "count": 200,
+      "p50_ms": 0.7689371705055237,
+      "p95_ms": 0.9054890833795071,
+      "mean_ms": 0.8020773949101567,
+      "min_ms": 0.7441160269081593,
+      "max_ms": 1.0771150700747967
+    },
+    {
+      "count": 200,
+      "p50_ms": 0.7666843011975288,
+      "p95_ms": 0.8976943790912628,
+      "mean_ms": 0.8017830131575465,
+      "min_ms": 0.7404889911413193,
+      "max_ms": 0.9973971173167229
+    }
+  ],
+  "memory": {
+    "note": "Process RSS only; not exact model memory. Peak from resource.getrusage, current from /proc/self/status.",
+    "rss_baseline_kb": 14504,
+    "rss_after_load_kb": 120856,
+    "rss_peak_kb": 120900
+  },
+  "environment": {
+    "python": "3.12.3",
+    "implementation": "CPython",
+    "system": "Linux-6.8.0-107-generic-x86_64-with-glibc2.39",
+    "sklearn_version": "1.9.1",
+    "joblib_version": "1.6.0",
+    "cpu_count": 4,
+    "affinity_threads": 4,
+    "mem_total": "MemTotal:        7998192 kB",
+    "disk_free_bytes": 361367384064,
+    "model_path": "../windup-gate/models/intent.joblib",
+    "model_size_bytes": 26021,
+    "language_model_path": null,
+    "language_model_size_bytes": null,
+    "method": "time.perf_counter, subprocess wall time, /proc+resource RSS, stdlib only"
+  },
+  "language": null
+}

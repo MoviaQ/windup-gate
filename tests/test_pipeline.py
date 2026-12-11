@@ -191,3 +191,48 @@ def test_training_features_do_not_include_held_out_tokens(tmp_path):
     assert "uniquetrainword" in vocabulary
     assert "uniquevalidationword" not in vocabulary
     assert "uniquetestword" not in vocabulary
+
+
+def test_evaluation_keeps_existing_fields_and_adds_keyword_baseline(artifact):
+    from windup_gate.baselines import KEYWORD_VERSION
+    from windup_gate.types import LABELS
+
+    report = evaluate(DATA, artifact, split="validation")
+    # Existing model fields keep their meaning.
+    assert report["labels"] == list(LABELS)
+    assert report["scope"].startswith("intent classification")
+    assert report["majority_accuracy"] == sum(
+        label == IntentClassifier.load(artifact).metadata["majority_label"]
+        for label in [row.label for row in load_splits(DATA)["validation"]]
+    ) / len(load_splits(DATA)["validation"])
+    keyword = report["baselines"]["keyword"]
+    assert keyword["version"] == KEYWORD_VERSION
+    assert 0 <= keyword["accuracy"] <= 1
+    assert 0 <= keyword["macro_f1"] <= 1
+    assert len(keyword["confusion_matrix"]) == 5
+    assert all(len(row) == 5 for row in keyword["confusion_matrix"])
+    assert set(keyword["classification_report"]) >= set(LABELS)
+    assert 0 <= keyword["non_other_coverage"] <= 1
+    if keyword["non_other_coverage"] == 0:
+        assert keyword["non_other_accuracy"] is None
+    else:
+        assert 0 <= keyword["non_other_accuracy"] <= 1
+    for error in keyword["errors"]:
+        assert set(error) == {"id", "expected", "predicted", "matched_rule_ids"}
+        assert isinstance(error["matched_rule_ids"], list)
+        assert "score" not in error
+
+
+def test_keyword_baseline_null_accuracy_when_nothing_recognized(tmp_path):
+    from test_data import write_splits
+
+    def change(split, rows):
+        for row in rows:
+            row["text"] = f"qxzvjk {split} {row['id']} 987654321"
+
+    directory = write_splits(tmp_path, change=change)
+    model_path = tmp_path / "intent.joblib"
+    train(directory, model_path)
+    keyword = evaluate(directory, model_path, split="validation")["baselines"]["keyword"]
+    assert keyword["non_other_coverage"] == 0
+    assert keyword["non_other_accuracy"] is None
