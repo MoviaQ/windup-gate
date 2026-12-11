@@ -121,8 +121,18 @@ class EmbeddingIntentClassifier:
             raise EmbeddingError(f"Invalid embedding payload in {path}")
         if metadata.get("sklearn_version") != sklearn.__version__:
             raise EmbeddingError("scikit-learn version differs; refit the embedding model")
+        if not isinstance(metadata.get("model_version"), str) or not isinstance(
+            metadata.get("score_kind"), str
+        ):
+            raise EmbeddingError("Missing embedding model metadata")
+        try:
+            labels = {str(label) for label in classifier.classes_}
+        except AttributeError as exc:
+            raise EmbeddingError("Embedding classifier is not fitted") from exc
+        if labels != set(LABELS):
+            raise EmbeddingError("Embedding labels differ from the current taxonomy")
         model_name = metadata.get("model_name")
-        if not isinstance(model_name, str):
+        if not isinstance(model_name, str) or not model_name.strip():
             raise EmbeddingError("Missing encoder model name")
         if encoder is None:
             try:

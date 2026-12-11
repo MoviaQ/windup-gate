@@ -11,6 +11,16 @@ i przekazać część pracy wyspecjalizowanym, tanim komponentom (**specjalistom
 Cel to oszczędność: mniej tokenów, mniej wywołań, mniej czasu i pieniędzy przy
 jakości nie gorszej niż sam LLM.
 
+Gate może to robić w dwóch trybach:
+
+- **bramka**: harness przechwytuje część pracy, zanim prompt pójdzie do LLM;
+- **warstwa narzędzi / MCP**: duży model albo agent sam wywołuje specjalistę
+  w trakcie pracy (np. `search_code`, `detect_language`).
+
+To nie dwa projekty: ta sama decyzja i ten sam kontrakt specjalisty, różny sposób
+wywołania. Wybór trybu jest osobną decyzją projektową (plik
+[deep/28](deep/28-agentic-tool-use.md)).
+
 Specjalista może:
 
 - wykonać całe zadanie lokalnie (`local`, `completed=True`, z wynikiem),
@@ -88,9 +98,16 @@ przed LLM, i czy na tym zarabiam?**”. Dlatego najważniejsze są:
 6. koszt i inżynieria, bo Gate sam musi być tani ([deep/10](deep/10-engineering-deployment.md),
    [deep/11](deep/11-cost-energy.md));
 7. bezpieczeństwo i prawo, zanim cokolwiek wyjdzie na zewnątrz
-   ([deep/07](deep/07-safety-privacy.md), [deep/19](deep/19-privacy-legal-licensing.md)).
+   ([deep/07](deep/07-safety-privacy.md), [deep/19](deep/19-privacy-legal-licensing.md));
+8. MCP/tool surface, jeśli Gate ma być wywoływany przez agenta
+   ([deep/27](deep/27-mcp-design.md), [deep/28](deep/28-agentic-tool-use.md),
+   [deep/32](deep/32-agent-tool-eval.md));
+9. wyszukiwanie kodu jako pierwszy konkretny specjalista poza językiem
+   ([deep/29](deep/29-code-search.md));
+10. ekonomika tokenów ([deep/30](deep/30-token-economics.md)) i pytanie, czy
+    detektor języka naprawdę pomaga ([deep/31](deep/31-language-id-as-tool.md)).
 
-## 5. Osiem wniosków
+## 5. Dziewięć wniosków
 
 ### 1. Gate jest dispatcherem, więc mierzy się go na żądaniach, nie na etykietach
 Jednostką wyniku jest żądanie: decyzja, koszt, jakość, czas. Macro-F1 intencji
@@ -135,6 +152,14 @@ Predykcja intencji 0,36 ms, start procesu 83 ms, zimny detektor języka 2158 ms.
 Optymalizuj to, co dominuje. Przed wysyłką do LLM: PII, uprawnienia, licencje.
 → [deep/10](deep/10-engineering-deployment.md), [deep/11](deep/11-cost-energy.md),
 [deep/07](deep/07-safety-privacy.md), [deep/19](deep/19-privacy-legal-licensing.md)
+
+### 9. MCP to kontrakt i granica zaufania, nie tylko transport
+Schemat wejścia/wyjścia, opis narzędzia, błędy, timeouty, uprawnienia i logi
+decydują, czy specjalista jest bezpieczny i użyteczny. Metadane narzędzi są
+niezaufane: tool poisoning, shadowing i confused deputy są realne. Zacznij od
+kilku read-only narzędzi przez stdio i uzasadnij każde nowe ewaluacją.
+→ [deep/27](deep/27-mcp-design.md), [deep/28](deep/28-agentic-tool-use.md),
+[deep/32](deep/32-agent-tool-eval.md)
 
 ## 6. Priorytety
 

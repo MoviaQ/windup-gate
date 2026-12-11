@@ -9,6 +9,7 @@ from windup_gate.tools import (
     load_catalog,
     load_queries,
     select_threshold,
+    validate_query_separation,
     whole_catalog_baseline,
 )
 
@@ -33,6 +34,7 @@ def test_query_files_load_and_reference_catalog_tools():
     assert any(not query.needed for query in validation)
     assert any(not query.needed for query in test)
     assert any(len(query.needed) > 1 for query in test)
+    validate_query_separation(("validation", validation), ("test", test))
 
 
 def test_selector_returns_single_and_multiple_candidates():
@@ -46,6 +48,37 @@ def test_selector_returns_single_and_multiple_candidates():
     }
     assert not both.abstained
     assert all(candidate.matched_keywords for candidate in both.candidates)
+
+
+def test_selector_rejects_zero_threshold_and_zero_k():
+    tools = load_catalog(CATALOG)
+    with pytest.raises(ValueError):
+        ToolSelector(tools, threshold=0)
+    with pytest.raises(ValueError):
+        ToolSelector(tools, threshold=1.0).select("test", max_candidates=0)
+    queries = load_queries(DATA / "validation.jsonl", tools, split="validation")
+    with pytest.raises(ValueError):
+        evaluate_selection(ToolSelector(tools, threshold=1.0), queries, k=0)
+    with pytest.raises(ValueError):
+        select_threshold(tools, queries, threshold_values=())
+
+
+def test_query_separation_rejects_cross_split_duplicate():
+    tools = load_catalog(CATALOG)
+    validation = load_queries(DATA / "validation.jsonl", tools, split="validation")
+    duplicate = validation[0]
+    with pytest.raises(ValueError, match="across splits"):
+        validate_query_separation(
+            ("validation", validation),
+            (
+                "test",
+                (
+                    type(duplicate)(
+                        duplicate.id + "-copy", duplicate.text, duplicate.needed, "x", "test"
+                    ),
+                ),
+            ),
+        )
 
 
 def test_selector_abstains_when_nothing_matches():

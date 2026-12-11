@@ -14,6 +14,11 @@ lokalnie, przygotować kontekst albo wskazać wykonawcę; Gate może też oddać
 dalej. Specjaliści są osobnymi projektami (np. `windup-language-recog`,
 wyszukiwanie plików), a Gate definiuje decyzję i kontrakt.
 
+Gate może działać w dwóch trybach: jako **bramka** (harness przechwytuje pracę
+przed wysłaniem promptu) albo jako **warstwa narzędzi/MCP**, którą duży model lub
+agent wywołuje w trakcie pracy (np. `search_code`, `detect_language`). To ta sama
+decyzja i ten sam kontrakt specjalisty, różny sposób wywołania.
+
 Pełne rozwinięcie, model wartości i H1: [00-synthesis.md](00-synthesis.md).
 
 ## Po co ten research
@@ -44,6 +49,10 @@ Pytania:
 | Kiedy oddać pracę: użyteczność, VOI | [deep/13](deep/13-decision-theory-confidence.md) |
 | Jak mierzyć LLM baseline i jakość odpowiedzi | [deep/17](deep/17-prompting-vs-finetuning.md), [deep/18](deep/18-human-eval-judge.md), [deep/23](deep/23-polish-llm-eval.md) |
 | Co pokazać użytkownikowi przy fallbacku | [deep/22](deep/22-fallback-ux.md) |
+| MCP / tool surface i tryb wywołania (agent vs harness) | [deep/27](deep/27-mcp-design.md), [deep/28](deep/28-agentic-tool-use.md), [deep/32](deep/32-agent-tool-eval.md) |
+| Wyszukiwanie plików z kodem jako specjalista | [deep/29](deep/29-code-search.md) |
+| Czy narzędzie naprawdę oszczędza tokeny | [deep/30](deep/30-token-economics.md) |
+| Czy detektor języka jest wart swojego kosztu | [deep/31](deep/31-language-id-as-tool.md) |
 | Dispatch do specjalistów przez retrieval | [deep/24](deep/24-retrieval-routing.md) |
 | Jakiego modelu użyć dla specjalisty | [deep/14](deep/14-model-families-small-data.md) |
 | Odporność specjalisty i wejścia | [deep/12](deep/12-robustness-adversarial.md) |
@@ -64,6 +73,7 @@ Pytania:
 | [04-routing-small-models.md](04-routing-small-models.md) | Routing LLM, kaskady, małe modele, dystylacja |
 | [05-tools-multilingual-polish.md](05-tools-multilingual-polish.md) | Selekcja narzędzi, wielojęzyczność, zasoby polskie |
 | [06-reading-list.md](06-reading-list.md) | Kolejność czytania zależnie od decyzji |
+| [07-specialist-catalog.md](07-specialist-catalog.md) | Katalog specjalistów/narzędzi dla Gate z priorytetami, kontraktem i kryteriami dodawania |
 
 ## Deep dives
 
@@ -95,6 +105,12 @@ Pytania:
 | [deep/24-retrieval-routing.md](deep/24-retrieval-routing.md) | kNN, prototypy, semantic router, RAG dla intencji, BM25 vs dense, hybrid, re-ranking, FAISS/HNSW, abstencja z dystansu |
 | [deep/25-human-ai-deferral.md](deep/25-human-ai-deferral.md) | Deferral do człowieka, komplementarność, appropriate reliance, koszt i limit odroczeń, metaanaliza zespołów człowiek–AI |
 | [deep/26-causal-measurement.md](deep/26-causal-measurement.md) | A/B, switchback, interference, sequential testing, CUPED, guardrails, off-policy evaluation, bandity, counterfactual evaluation |
+| [deep/27-mcp-design.md](deep/27-mcp-design.md) | MCP: JSON-RPC, stdio/HTTP, tools/resources/prompts, SDK, schematy, błędy, uprawnienia, bezpieczeństwo, minimalny zestaw narzędzi Gate |
+| [deep/28-agentic-tool-use.md](deep/28-agentic-tool-use.md) | Function calling, ReAct, ToolLLM, BFCL, τ-bench, MetaTool, MCPAgentBench, tool retrieval, over-tooling, tryb agent vs harness |
+| [deep/29-code-search.md](deep/29-code-search.md) | CodeSearchNet, CoIR, RepoBench, BM25/ripgrep, tree-sitter, code embeddings, ranking plików, pakowanie snippetów, budżet tokenów |
+| [deep/30-token-economics.md](deep/30-token-economics.md) | Liczenie tokenów, prompt caching, lost in the middle, context rot, kompresja promptu, format outputu narzędzi, księga kosztów żądania |
+| [deep/31-language-id-as-tool.md](deep/31-language-id-as-tool.md) | Czy LLM potrzebuje detektora języka: zdolności LLM, language confusion, koszt etykiety, `und`, eksperyment A–E |
+| [deep/32-agent-tool-eval.md](deep/32-agent-tool-eval.md) | Ewaluacja agent+narzędzia: task success, pass@k/pass^k, trajektorie, taksonomie błędów, sędzia, protokół Gate-as-tool |
 
 ## Metoda i ograniczenia
 

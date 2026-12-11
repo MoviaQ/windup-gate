@@ -1,6 +1,7 @@
 """Evaluate intent acceptance separately from task completion."""
 
 import math
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,8 @@ def evaluate(
     if split not in ("validation", "test"):
         raise ValueError("Evaluation split must be validation or test")
     policy = Policy(min_score=min_score, min_margin=min_margin)
-    rows = load_splits(directory)[split]
+    splits = load_splits(directory)
+    rows = splits[split]
     model = IntentClassifier.load(model_path)
     predictions = [model.predict(row.text) for row in rows]
     accepted = [
@@ -43,7 +45,9 @@ def evaluate(
         if result.label != "other"
     ]
     non_other_correct = sum(row.label == result.label for row, result in non_other)
-    majority_label = model.metadata["majority_label"]
+    majority_label = model.metadata.get("majority_label")
+    if not isinstance(majority_label, str):
+        majority_label = Counter(row.label for row in splits["train"]).most_common(1)[0][0]
     majority_accuracy = sum(label == majority_label for label in truth) / len(rows)
     return {
         "scope": "intent classification only; not end-to-end task completion",
@@ -165,6 +169,14 @@ def calibration_summary(predictions: list[Prediction], truth: list[str]) -> dict
         raise ValueError("predictions and truth must have the same length")
     if not predictions:
         raise ValueError("predictions must not be empty")
+    for prediction in predictions:
+        if set(prediction.scores) != set(LABELS):
+            raise ValueError("Every prediction must contain all taxonomy scores")
+        row = [prediction.scores[label] for label in LABELS]
+        if any(not math.isfinite(value) or value < 0 for value in row):
+            raise ValueError("Scores must be finite and nonnegative")
+        if abs(sum(row) - 1.0) > 1e-6:
+            raise ValueError("Scores must sum to 1")
     probabilities = _probability_rows(predictions)
     guesses = [prediction.label for prediction in predictions]
     brier = sum(
@@ -274,21 +286,13 @@ def select_policy_thresholds(
     score_values = sorted(
         {
             0.0,
-            *(
-                math.floor(prediction.score * 10_000 + 1e-9) / 10_000
-                for prediction in predictions
-                if math.isfinite(prediction.score)
-            ),
+            *(prediction.score for prediction in predictions if math.isfinite(prediction.score)),
         }
     )
     margin_values = sorted(
         {
             0.0,
-            *(
-                math.floor(prediction.margin * 10_000 + 1e-9) / 10_000
-                for prediction in predictions
-                if math.isfinite(prediction.margin)
-            ),
+            *(prediction.margin for prediction in predictions if math.isfinite(prediction.margin)),
         }
     )
     points: list[dict[str, Any]] = []
@@ -394,6 +398,8 @@ def compare_calibration(
 
     if split != "validation":
         raise ValueError("Calibration comparison uses the validation split only")
+    splits = load_splits(directory)
+    train_fingerprint = fingerprint(splits["train"])
     default_policy = Policy()
     models = {
         "uncalibrated": IntentClassifier.load(uncalibrated_model),
@@ -406,9 +412,14 @@ def compare_calibration(
     if not isinstance(models["calibrated"].metadata.get("calibration"), dict):
         raise ValueError("The calibrated artifact is missing calibration metadata")
     fingerprints = {name: model.metadata.get("train_fingerprint") for name, model in models.items()}
-    if fingerprints["uncalibrated"] != fingerprints["calibrated"]:
-        raise ValueError("Both variants must be trained on the same data fingerprint")
-    rows = load_splits(directory)[split]
+    if any(not isinstance(value, str) or not value for value in fingerprints.values()):
+        raise ValueError("Both variants must include a train fingerprint")
+    if (
+        fingerprints["uncalibrated"] != fingerprints["calibrated"]
+        or fingerprints["uncalibrated"] != train_fingerprint
+    ):
+        raise ValueError("Both variants must be trained on this directory's train split")
+    rows = splits[split]
     truth = [row.label for row in rows]
     variants: dict[str, Any] = {}
     for name, model in models.items():

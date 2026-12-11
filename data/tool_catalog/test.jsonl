@@ -8,6 +8,6 @@
 {"id": "tool-test-08", "text": "Wyślij przypomnienie mailem", "needed": ["send_email"], "source": "synthetic-opencode-tool-v1"}
 {"id": "tool-test-09", "text": "Ułóż plan wycieczki do Lizbony", "needed": [], "source": "synthetic-opencode-tool-v1"}
 {"id": "tool-test-10", "text": "Policz sumę liczb", "needed": [], "source": "synthetic-opencode-tool-v1"}
-{"id": "tool-test-11", "text": "Przetłumacz umowę i streść najważniejsze punkty", "needed": ["translate_text", "summarize_text"], "source": "synthetic-opencode-tool-v1"}
+{"id": "tool-test-11", "text": "Przetłumacz notatkę i wyślij ją mailem", "needed": ["translate_text", "send_email"], "source": "synthetic-opencode-tool-v1"}
 {"id": "tool-test-12", "text": "Streść wątek i wyślij odpowiedź mailem", "needed": ["summarize_text", "send_email"], "source": "synthetic-opencode-tool-v1"}
 {"id": "tool-test-13", "text": "Zrób z tego krótszą wersję", "needed": ["summarize_text"], "source": "synthetic-opencode-tool-v1"}

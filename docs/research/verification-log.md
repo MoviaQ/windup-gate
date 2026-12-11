@@ -244,3 +244,48 @@ wsparcie pomiaru.
 - [ ] Shortlista modeli (Bielik 4.5B, PLLuM 12B, Qwen2.5-7B) nie była testowana
       na naszym sprzęcie.
 - [ ] Służy wyborowi baseline'u H1, nie jest celem projektu.
+
+## Fala 6 (2026-12-09): MCP i warstwa narzędzi
+
+Uruchomiona po doprecyzowaniu wizji: Gate jako callowalna warstwa specjalistów
+(MCP albo bramka) dla dużego modelu/agenta, nie tylko klasyfikator przed promptem.
+
+### 32-agent-tool-eval.md
+
+- [x] 20/20 linków rozwiązuje się z pasującym tytułem albo PDF-em.
+- [ ] Liczby „według abstraktu” nie były konfrontowane z pełnymi pracami.
+- [ ] Protokół Gate-as-tool nie był jeszcze wdrażany.
+
+### 27-mcp-design.md
+
+- [x] 24/24 linków rozwiązuje się z pasującym tytułem.
+- [ ] 2 strony z bot challenge (ACM DOI x2): URL-e istnieją, treści nie potwierdzono.
+- [ ] Proponowany zestaw narzędzi MCP nie był implementowany.
+- [ ] Liczby „według abstraktu/strony” nie były konfrontowane ze źródłami.
+
+### 29-code-search.md
+
+- [x] 19/19 linków rozwiązuje się z pasującym tytułem albo PDF-em.
+- [ ] Liczby „według abstraktu” nie były konfrontowane z pełnymi pracami.
+- [ ] Narzędzie `search_code` nie było jeszcze prototypowane.
+
+### 31-language-id-as-tool.md
+
+- [x] 12 URL-i sprawdzonych: 11 potwierdzonych tytułem; link do ada.cx jest
+      za Cloudflare (HTTP 403), treści nie potwierdzono.
+- [ ] Eksperyment A–E (czy etykieta języka pomaga LLM) nie był uruchamiany.
+- [ ] Liczby „według abstraktu” nie były konfrontowane z pełnymi pracami.
+
+### 30-token-economics.md
+
+- [x] 13 URL-i sprawdzonych: 12 potwierdzonych tytułem albo PDF-em.
+- [ ] 1 strona z bot challenge (ACM): treści nie potwierdzono.
+- [ ] Księga kosztów nie była jeszcze zastosowana do naszych pomiarów.
+- [ ] Liczby „według abstraktu” nie były konfrontowane z pełnymi pracami.
+
+### 28-agentic-tool-use.md
+
+- [x] 19 URL-i sprawdzonych: wszystkie rozwiązują się; tytuły zgodne.
+- [ ] 2 strony z bot challenge (ACM, SSRN): treści nie potwierdzono.
+- [ ] Rekomendacja trybu A/B nie była testowana w Gate.
+- [ ] Liczby „według abstraktu” nie były konfrontowane z pełnymi pracami.

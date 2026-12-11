@@ -124,6 +124,21 @@ def load_queries(path: Path, tools: Sequence[Tool], *, split: str) -> tuple[Tool
     return tuple(rows)
 
 
+def validate_query_separation(*query_sets: tuple[str, Sequence[ToolQuery]]) -> None:
+    """Reject the same normalized query text across different splits."""
+
+    seen: dict[str, tuple[str, str]] = {}
+    for split, queries in query_sets:
+        for query in queries:
+            key = normalized_text(query.text)
+            if key in seen and seen[key][0] != split:
+                other_split, other_id = seen[key]
+                raise ValueError(
+                    f"Query {query.id!r} repeats {other_id!r} from {other_split} across splits"
+                )
+            seen.setdefault(key, (split, query.id))
+
+
 def _keyword_matches(text: str, keyword: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(normalized_text(keyword))}\w*", text) is not None
 
@@ -132,8 +147,8 @@ class ToolSelector:
     def __init__(self, tools: Sequence[Tool], *, threshold: float = 0.5, max_candidates: int = 3):
         if not tools:
             raise ValueError("tools must not be empty")
-        if not 0 <= threshold or max_candidates < 1:
-            raise ValueError("threshold must be nonnegative and max_candidates positive")
+        if threshold <= 0 or max_candidates < 1:
+            raise ValueError("threshold must be positive and max_candidates positive")
         self.tools = tuple(tools)
         self.threshold = threshold
         self.max_candidates = max_candidates
@@ -141,6 +156,8 @@ class ToolSelector:
     def select(self, request: str, *, max_candidates: int | None = None) -> ToolSelection:
         normalized = normalized_text(request)
         limit = max_candidates if max_candidates is not None else self.max_candidates
+        if limit < 1:
+            raise ValueError("max_candidates must be positive")
         candidates: list[ToolCandidate] = []
         for tool in self.tools:
             matched = tuple(
@@ -174,6 +191,8 @@ def evaluate_selection(
 ) -> dict[str, Any]:
     if not queries:
         raise ValueError("queries must not be empty")
+    if k < 1:
+        raise ValueError("k must be positive")
     tools_by_id = {tool.id: tool for tool in selector.tools}
     total_context = sum(len(tool.description) for tool in selector.tools)
     total_tokens = sum(len(tool.description.split()) for tool in selector.tools)
@@ -279,6 +298,10 @@ def select_threshold(
 ) -> dict[str, Any]:
     if not queries:
         raise ValueError("queries must not be empty")
+    if not threshold_values:
+        raise ValueError("threshold_values must not be empty")
+    if k < 1:
+        raise ValueError("k must be positive")
     reports = []
     for threshold in threshold_values:
         selector = ToolSelector(tools, threshold=threshold)

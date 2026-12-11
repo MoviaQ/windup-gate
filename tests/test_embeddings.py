@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pytest
 
@@ -83,6 +84,24 @@ def test_embedding_invalid_artifact_is_rejected(tmp_path):
     path.write_bytes(b"not a model")
     with pytest.raises(EmbeddingError):
         EmbeddingIntentClassifier.load(path, encoder=fake_encoder)
+
+
+def test_embedding_artifact_rejects_wrong_labels_and_metadata(tmp_path, trained):
+    model, _ = trained
+    path = tmp_path / "embedding.joblib"
+    model.save(path)
+    payload = joblib.load(path)
+    payload["classifier"].classes_[0] = "invented"
+    joblib.dump(payload, path)
+    with pytest.raises(EmbeddingError):
+        EmbeddingIntentClassifier.load(path, encoder=fake_encoder)
+
+    model.save(tmp_path / "embedding2.joblib")
+    payload = joblib.load(tmp_path / "embedding2.joblib")
+    del payload["metadata"]["model_version"]
+    joblib.dump(payload, tmp_path / "embedding2.joblib")
+    with pytest.raises(EmbeddingError):
+        EmbeddingIntentClassifier.load(tmp_path / "embedding2.joblib", encoder=fake_encoder)
 
 
 def test_encoder_must_return_one_row_per_text():

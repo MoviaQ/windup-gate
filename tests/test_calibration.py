@@ -14,7 +14,7 @@ from windup_gate.evaluation import (
 from windup_gate.policy import Policy
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.training import train, train_calibrated
-from windup_gate.types import Prediction
+from windup_gate.types import LABELS, Prediction
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -191,6 +191,20 @@ def test_threshold_selection_rejects_empty_input():
         select_policy_thresholds([], [])
 
 
+def test_threshold_selection_keeps_close_scores_apart():
+    truth = ["translate", "translate"]
+    predictions = [
+        prediction("translate", 0.60002, 0.90),
+        prediction("summarize", 0.60001, 0.90),
+    ]
+    selection = select_policy_thresholds(
+        predictions, truth, target_accuracy=1.0, target_coverage=0.4
+    )
+    assert selection["accuracy_target_met"] is True
+    assert selection["selected"]["accepted_count"] == 1
+    assert selection["selected"]["accepted_accuracy"] == 1.0
+
+
 def test_threshold_selection_coverage_goal():
     truth = ["translate", "translate", "summarize", "summarize", "other"]
     predictions = [
@@ -214,14 +228,14 @@ def test_calibration_summary_scores_perfect_predictions():
             score=1.0,
             margin=1.0,
             model_version="test",
-            scores={"translate": 1.0, "summarize": 0.0},
+            scores={label: 1.0 if label == "translate" else 0.0 for label in LABELS},
         ),
         Prediction(
             label="summarize",
             score=1.0,
             margin=1.0,
             model_version="test",
-            scores={"translate": 0.0, "summarize": 1.0},
+            scores={label: 1.0 if label == "summarize" else 0.0 for label in LABELS},
         ),
     ]
     summary = calibration_summary(predictions, truth)
@@ -230,6 +244,17 @@ def test_calibration_summary_scores_perfect_predictions():
     assert summary["expected_calibration_error"] == pytest.approx(0.0)
     with pytest.raises(ValueError):
         calibration_summary(predictions, truth[:1])
+    broken = [
+        Prediction(
+            label="translate",
+            score=0.5,
+            margin=0.5,
+            model_version="test",
+            scores={label: 0.1 for label in LABELS},
+        )
+    ]
+    with pytest.raises(ValueError, match="sum to 1"):
+        calibration_summary(broken, ["translate"])
 
 
 def test_calibrated_artifact_requires_calibrated_score_kind(tmp_path):
@@ -305,7 +330,7 @@ def test_compare_calibration_rejects_different_train_fingerprints(artifacts):
     payload = joblib.load(calibrated)
     payload["metadata"]["train_fingerprint"] = "different"
     joblib.dump(payload, calibrated)
-    with pytest.raises(ValueError, match="same data fingerprint"):
+    with pytest.raises(ValueError, match="train split"):
         compare_calibration(DATA, uncalibrated, calibrated)
 
 
