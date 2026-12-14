@@ -8,18 +8,11 @@ confidence and it does not mean that Gate can execute the task.
 import re
 from dataclasses import dataclass
 
-from windup_gate.data import normalized_text
+from windup_gate.text import NEGATION_MARKERS, normalized_text, previous_token
+from windup_gate.types import LEGACY_V1_LABELS
 
 RULES_VERSION = "keyword-rules-v3"
-KEYWORD_RULES_LABELS = frozenset(
-    {"code_help", "detect_language", "other", "summarize", "translate"}
-)
-
-# Only adjacent markers count. This handles "nie tłumacz" and "zamiast
-# tłumaczenia"; it does not model Polish negation in general.
-NEGATION_MARKERS = frozenset({"nie", "zamiast", "bez"})
-
-_PUNCTUATION = ".,;:!?()[]{}\"'„”…—–-"
+KEYWORD_RULES_LABELS = frozenset(LEGACY_V1_LABELS)
 
 
 @dataclass(frozen=True)
@@ -45,13 +38,7 @@ class RuleResult:
     rules_version: str = RULES_VERSION
 
 
-def _compile(*stems: str) -> re.Pattern[str]:
-    # Match from a word start and allow suffixes ("przetłumacz", "przetłumaczy").
-    alternatives = "|".join(re.escape(stem) for stem in stems)
-    return re.compile(rf"(?<!\w)(?:{alternatives})\w*")
-
-
-def _compile_patterns(*patterns: str) -> re.Pattern[str]:
+def _words(*patterns: str) -> re.Pattern[str]:
     alternatives = "|".join(patterns)
     return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)")
 
@@ -60,44 +47,55 @@ RULES: tuple[KeywordRule, ...] = (
     KeywordRule(
         "translate.request",
         "translate",
-        _compile("przetłumacz", "przełoż", "przełóż", "tłumacz"),
+        _words(r"przetłumacz\w*", r"przełoż\w*", r"przełóż\w*", r"tłumacz\w*"),
     ),
-    KeywordRule("translate.noun", "translate", _compile("tłumaczen")),
+    KeywordRule("translate.noun", "translate", _words(r"tłumaczen\w*")),
     KeywordRule(
         "summarize.verb",
         "summarize",
-        _compile("streść", "streszcz", "podsumuj", "skróc", "skroc", "skróć", "wyciągnij"),
+        _words(
+            r"streść\w*",
+            r"streszcz\w*",
+            r"podsumuj\w*",
+            r"skróc\w*",
+            r"skroc\w*",
+            r"skróć\w*",
+            r"wyciągnij\w*",
+        ),
     ),
-    KeywordRule("summarize.noun", "summarize", _compile("podsumowan", "skrót")),
+    KeywordRule("summarize.noun", "summarize", _words(r"podsumowan\w*", r"skrót\w*")),
     KeywordRule(
         "summarize.key_points",
         "summarize",
-        _compile(
-            "główne punkty",
-            "najważniejsze punkty",
-            "kluczowe informacje",
-            "najważniejsze informacje",
+        _words(
+            r"główne punkty\w*",
+            r"najważniejsze punkty\w*",
+            r"kluczowe informacje\w*",
+            r"najważniejsze informacje\w*",
         ),
     ),
-    KeywordRule("detect_language.language_noun", "detect_language", _compile("język", "jezyk")),
+    KeywordRule(
+        "detect_language.language_noun", "detect_language", _words(r"język\w*", r"jezyk\w*")
+    ),
     KeywordRule(
         "detect_language.language_adverb",
         "detect_language",
-        _compile(
-            "polsku",
-            "czesku",
-            "angielsku",
-            "niemiecku",
-            "francusku",
-            "hiszpańsku",
-            "japońsku",
+        _words(
+            r"polsku",
+            r"czesku",
+            r"angielsku",
+            r"niemiecku",
+            r"francusku",
+            r"hiszpańsku",
+            r"japońsku",
         ),
     ),
     KeywordRule(
         "code_help.code_noun",
         "code_help",
-        _compile_patterns(
+        _words(
             r"kod(?:u|zie|em|owi|y|ów|ow|ach|ami|om)?",
+            r"kodowan\w*",
             r"program\w*",
             r"funkcj\w*",
             r"implementacj\w*",
@@ -109,19 +107,23 @@ RULES: tuple[KeywordRule, ...] = (
     KeywordRule(
         "code_help.error",
         "code_help",
-        _compile_patterns(
+        _words(
             r"błąd",
             r"blad",
             r"błęd(?:u|em|y|ów|ow|ach|ami|om|zie|n\w*)",
             r"bled(?:u|em|y|ów|ow|ach|ami|om|zie|n\w*)",
         ),
     ),
-    KeywordRule("code_help.exception", "code_help", _compile("wyjątk", "wyjatk")),
-    KeywordRule("code_help.debug", "code_help", _compile("debug", "refaktor", "napraw")),
+    KeywordRule("code_help.exception", "code_help", _words(r"wyjątk\w*", r"wyjatk\w*")),
+    KeywordRule(
+        "code_help.debug",
+        "code_help",
+        _words(r"debug\w*", r"refaktor\w*", r"napraw\w*"),
+    ),
     KeywordRule(
         "code_help.tests",
         "code_help",
-        _compile_patterns(
+        _words(
             r"test(?:u|em|owi|y|ów|ow|ach|ami|om|ow\w*|uj\w*)?",
             r"te[sś]cie",
         ),
@@ -129,7 +131,7 @@ RULES: tuple[KeywordRule, ...] = (
     KeywordRule(
         "code_help.language",
         "code_help",
-        _compile_patterns(
+        _words(
             r"python(?:a|ie|em|owi)?",
             r"javascript(?:u|cie|em)?",
             r"typescript(?:u|cie|em)?",
@@ -140,13 +142,6 @@ RULES: tuple[KeywordRule, ...] = (
         ),
     ),
 )
-
-
-def previous_token(text: str, start: int) -> str:
-    prefix = text[:start].rstrip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip(_PUNCTUATION)
 
 
 def _find_matches(text: str, rule: KeywordRule) -> list[RuleMatch]:

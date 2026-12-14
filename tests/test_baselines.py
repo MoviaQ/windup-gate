@@ -86,6 +86,10 @@ def test_short_stems_do_not_match_unrelated_prefix_words(text):
     assert result.reason == "no_match"
 
 
+def test_code_encoding_derivation_still_matches_code_help():
+    assert classify("Wyjaśnij kodowanie znaków").label == "code_help"
+
+
 def test_language_target_after_na_is_not_detection():
     result = classify("Przetłumacz ogłoszenie na język angielski")
     assert result.label == "translate"

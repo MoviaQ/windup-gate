@@ -18,6 +18,18 @@ from windup_gate.types import DEFAULT_FALLBACK_LABEL, Prediction
 CALIBRATION_BINS = 10
 
 
+def _require_train_fingerprint(
+    splits: dict[str, list[Example]], model: IntentClassifier, *, required: bool
+) -> None:
+    model_fp = model.metadata.get("train_fingerprint")
+    if not isinstance(model_fp, str) or not model_fp:
+        if required:
+            raise ValueError("Model artifact must include a train fingerprint")
+        return
+    if model_fp != fingerprint(splits["train"]):
+        raise ValueError("Model must be trained on this directory's train split")
+
+
 def _keyword_baseline_report(
     rows: list[Example],
     truth: list[str],
@@ -115,6 +127,7 @@ def evaluate(
     model = IntentClassifier.load(model_path)
     if set(model.labels) != set(labels):
         raise ValueError("Model labels do not match the dataset taxonomy")
+    _require_train_fingerprint(splits, model, required=False)
     predictions = [model.predict(row.text) for row in rows]
     accepted = [
         (row, prediction)
@@ -209,10 +222,6 @@ def evaluate(
     }
 
 
-def _probability_rows(predictions: list[Prediction], labels: Sequence[str]) -> list[list[float]]:
-    return [[prediction.scores[label] for label in labels] for prediction in predictions]
-
-
 def calibration_summary(
     predictions: list[Prediction],
     truth: list[str],
@@ -239,7 +248,9 @@ def calibration_summary(
             raise ValueError("Scores must be finite and nonnegative")
         if abs(sum(row) - 1.0) > 1e-6:
             raise ValueError("Scores must sum to 1")
-    probabilities = _probability_rows(predictions, ordered_labels)
+    probabilities = [
+        [prediction.scores[label] for label in ordered_labels] for prediction in predictions
+    ]
     guesses = [prediction.label for prediction in predictions]
     brier = sum(
         sum(
@@ -338,8 +349,9 @@ def select_policy_thresholds(
     """Select score/margin thresholds on supplied predictions only.
 
     Uses a 2D suffix-sum sweep over a bounded threshold grid (exact when unique
-    values fit within ``max_grid``, quantile-sampled otherwise) so selection
-    scales cleanly to thousands of predictions.
+    values fit within ``max_grid``, uniformly spaced over sorted unique values
+    otherwise; quadratic in ``max_grid`` by design) so selection scales cleanly
+    to thousands of predictions.
     """
 
     if len(predictions) != len(truth):
@@ -395,6 +407,8 @@ def select_policy_thresholds(
 
     total_rows = len(truth)
     points: list[dict[str, Any]] = []
+    # Suffix sums: count at (i, j) equals all eligible rows with score >= score_grid[i]
+    # and margin >= margin_grid[j].
     for row_idx in range(rows_n - 1, -1, -1):
         for col_idx in range(cols_n - 1, -1, -1):
             count = (
@@ -513,7 +527,6 @@ def compare_calibration(
     splits = load_splits(directory)
     labels = list(split_labels(splits))
     label_set = frozenset(labels)
-    train_fingerprint = fingerprint(splits["train"])
     default_policy = Policy(fallback_label=fallback_label, allowed_labels=label_set)
     models = {
         "uncalibrated": IntentClassifier.load(uncalibrated_model),
@@ -527,14 +540,8 @@ def compare_calibration(
         raise ValueError("The calibrated variant must use a calibrated model")
     if not isinstance(models["calibrated"].metadata.get("calibration"), dict):
         raise ValueError("The calibrated artifact is missing calibration metadata")
-    fingerprints = {name: model.metadata.get("train_fingerprint") for name, model in models.items()}
-    if any(not isinstance(value, str) or not value for value in fingerprints.values()):
-        raise ValueError("Both variants must include a train fingerprint")
-    if (
-        fingerprints["uncalibrated"] != fingerprints["calibrated"]
-        or fingerprints["uncalibrated"] != train_fingerprint
-    ):
-        raise ValueError("Both variants must be trained on this directory's train split")
+    for model in models.values():
+        _require_train_fingerprint(splits, model, required=True)
     rows = splits[split]
     truth = [row.label for row in rows]
     variants: dict[str, Any] = {}

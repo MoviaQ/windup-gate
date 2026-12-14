@@ -1,7 +1,7 @@
 """Acceptance thresholds and context budgets are policy, not certainty guarantees."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from windup_gate.types import DEFAULT_FALLBACK_LABEL, ContextItem, Prediction, SpecialistMode
@@ -30,7 +30,7 @@ class Policy:
     max_context_chars: int = 12_000
     max_context_items: int = 10
     fallback_label: str = DEFAULT_FALLBACK_LABEL
-    allowed_labels: frozenset[str] | None = None
+    allowed_labels: Collection[str] | None = None
 
     def __post_init__(self) -> None:
         _require_unit_float("min_score", self.min_score)
@@ -62,10 +62,13 @@ class Policy:
         if not isinstance(self.fallback_label, str) or not self.fallback_label.strip():
             raise ValueError("fallback_label must be a nonempty string")
         if self.allowed_labels is not None:
+            if isinstance(self.allowed_labels, (str, bytes)):
+                raise ValueError("allowed_labels must be a collection of label strings")
             if not self.allowed_labels or any(
                 not isinstance(label, str) or not label.strip() for label in self.allowed_labels
             ):
                 raise ValueError("allowed_labels must be a nonempty set of nonempty strings")
+            object.__setattr__(self, "allowed_labels", frozenset(self.allowed_labels))
 
     def rejection_reason(
         self, prediction: Prediction, *, mode: SpecialistMode | None = None

@@ -6,12 +6,11 @@ import pytest
 
 from windup_gate.data import load_splits
 from windup_gate.specialists.embeddings import (
-    EMBEDDING_ARTIFACT_KIND,
     EmbeddingError,
     EmbeddingIntentClassifier,
     Encoder,
 )
-from windup_gate.training import TFIDF_ARTIFACT_KIND
+from windup_gate.types import EMBEDDING_ARTIFACT_KIND, TFIDF_ARTIFACT_KIND
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 

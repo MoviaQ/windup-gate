@@ -2,6 +2,7 @@
 
 import platform
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 
-from windup_gate.data import fingerprint, load_splits
-
-TFIDF_ARTIFACT_KIND = "tfidf_intent"
+from windup_gate.data import Example, fingerprint, load_splits
+from windup_gate.types import TFIDF_ARTIFACT_KIND
 
 
 def _pipeline(seed: int) -> Pipeline:
@@ -30,7 +30,7 @@ def _pipeline(seed: int) -> Pipeline:
 
 
 def _common_metadata(
-    rows: list[Any], *, seed: int, train_hash: str, labels: list[str], score_kind: str
+    rows: Sequence[Example], *, seed: int, train_hash: str, labels: list[str], score_kind: str
 ) -> dict[str, Any]:
     counts = Counter(row.label for row in rows)
     return {

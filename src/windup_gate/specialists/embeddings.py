@@ -15,11 +15,10 @@ import numpy as np
 import sklearn
 from sklearn.linear_model import LogisticRegression
 
-from windup_gate.data import fingerprint, normalized_text
-from windup_gate.types import Prediction
+from windup_gate.data import fingerprint, normalized_text, parse_declared_labels
+from windup_gate.types import EMBEDDING_ARTIFACT_KIND, Prediction
 
 Encoder = Callable[[list[str]], np.ndarray]
-EMBEDDING_ARTIFACT_KIND = "embedding_intent"
 
 
 class EmbeddingError(ValueError):
@@ -143,15 +142,12 @@ class EmbeddingIntentClassifier:
             raise EmbeddingError("Embedding classifier is not fitted") from exc
         if len(labels) < 2:
             raise EmbeddingError("Embedding classifier must define at least two distinct labels")
-        declared = metadata.get("labels")
-        if declared is not None:
-            if (
-                not isinstance(declared, (list, tuple))
-                or any(not isinstance(item, str) or not item.strip() for item in declared)
-                or len(set(declared)) != len(declared)
-                or set(declared) != labels
-            ):
-                raise EmbeddingError("Embedding labels differ from artifact metadata")
+        try:
+            declared = parse_declared_labels(metadata)
+        except ValueError as exc:
+            raise EmbeddingError(str(exc)) from exc
+        if declared is not None and declared != labels:
+            raise EmbeddingError("Embedding labels differ from artifact metadata")
         model_name = metadata.get("model_name")
         if not isinstance(model_name, str) or not model_name.strip():
             raise EmbeddingError("Missing encoder model name")

@@ -1,3 +1,4 @@
+import random
 from pathlib import Path
 
 import joblib
@@ -13,7 +14,7 @@ from windup_gate.evaluation import (
 from windup_gate.policy import Policy
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.training import train, train_calibrated
-from windup_gate.types import LABELS, Prediction
+from windup_gate.types import LEGACY_V1_LABELS, Prediction
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -185,6 +186,76 @@ def test_threshold_selection_rejects_out_of_range_scores():
         select_policy_thresholds([prediction("translate", 1.2, 0.5)], ["translate"])
 
 
+def test_threshold_selection_matches_brute_force_reference():
+    rng = random.Random(20261214)
+    labels = ("translate", "summarize", "other")
+    for _ in range(30):
+        n = rng.randint(5, 25)
+        predictions = [
+            prediction(
+                rng.choice(labels),
+                round(rng.uniform(0.0, 1.0), 3),
+                round(rng.uniform(0.0, 1.0), 3),
+                has_features=rng.random() > 0.15,
+            )
+            for _ in range(n)
+        ]
+        truth = [rng.choice(labels) for _ in range(n)]
+        actual = select_policy_thresholds(
+            predictions, truth, target_accuracy=0.8, target_coverage=0.3
+        )
+
+        scores = sorted({0.0, *(p.score for p in predictions)})
+        margins = sorted({0.0, *(p.margin for p in predictions)})
+        ref_points = []
+        for s in scores:
+            for m in margins:
+                policy = Policy(min_score=s, min_margin=m)
+                acc = [
+                    (p, y)
+                    for p, y in zip(predictions, truth, strict=True)
+                    if policy.rejection_reason(p) is None
+                ]
+                if acc:
+                    hits = sum(p.label == y for p, y in acc)
+                    ref_points.append(
+                        {
+                            "min_score": s,
+                            "min_margin": m,
+                            "accepted_count": len(acc),
+                            "accepted_correct": hits,
+                            "coverage": len(acc) / n,
+                            "accepted_accuracy": hits / len(acc),
+                        }
+                    )
+        if not ref_points:
+            assert actual["selected"] is None
+            continue
+        meeting = [pt for pt in ref_points if pt["accepted_accuracy"] >= 0.8]
+        expected = (
+            max(
+                meeting,
+                key=lambda pt: (
+                    pt["coverage"],
+                    pt["accepted_accuracy"],
+                    pt["min_score"],
+                    pt["min_margin"],
+                ),
+            )
+            if meeting
+            else max(
+                ref_points,
+                key=lambda pt: (
+                    pt["accepted_accuracy"],
+                    pt["coverage"],
+                    pt["min_score"],
+                    pt["min_margin"],
+                ),
+            )
+        )
+        assert actual["selected"] == expected
+
+
 def test_threshold_selection_scales_to_thousands_with_bounded_grid():
     count = 2_000
     predictions = [
@@ -243,14 +314,14 @@ def test_calibration_summary_scores_perfect_predictions():
             score=1.0,
             margin=1.0,
             model_version="test",
-            scores={label: 1.0 if label == "translate" else 0.0 for label in LABELS},
+            scores={label: 1.0 if label == "translate" else 0.0 for label in LEGACY_V1_LABELS},
         ),
         Prediction(
             label="summarize",
             score=1.0,
             margin=1.0,
             model_version="test",
-            scores={label: 1.0 if label == "summarize" else 0.0 for label in LABELS},
+            scores={label: 1.0 if label == "summarize" else 0.0 for label in LEGACY_V1_LABELS},
         ),
     ]
     summary = calibration_summary(predictions, truth)
@@ -265,7 +336,7 @@ def test_calibration_summary_scores_perfect_predictions():
             score=0.5,
             margin=0.5,
             model_version="test",
-            scores={label: 0.1 for label in LABELS},
+            scores={label: 0.1 for label in LEGACY_V1_LABELS},
         )
     ]
     with pytest.raises(ValueError, match="sum to 1"):

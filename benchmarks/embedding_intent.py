@@ -30,7 +30,7 @@ from windup_gate.policy import Policy
 from windup_gate.specialists.embeddings import EmbeddingIntentClassifier
 from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.training import train
-from windup_gate.types import LABELS, Prediction
+from windup_gate.types import LEGACY_V1_LABELS, Prediction
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -92,7 +92,13 @@ def rule_metrics(rows: list[Any]) -> dict[str, Any]:
         )
         / len(rows),
         "macro_f1": float(
-            f1_score(truth, guesses, labels=list(LABELS), average="macro", zero_division=0)
+            f1_score(
+                truth,
+                guesses,
+                labels=list(LEGACY_V1_LABELS),
+                average="macro",
+                zero_division=0,
+            )
         ),
         "non_other_count": len(non_other),
         "non_other_coverage": len(non_other) / len(rows),

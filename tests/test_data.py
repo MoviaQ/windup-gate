@@ -24,6 +24,9 @@ def test_load_splits_supports_custom_taxonomy_and_enforces_split_consistency(wri
     with pytest.raises(DatasetError, match="Unknown label"):
         load_splits(write_splits(labels=custom), allowed_labels=("detect_language", "other"))
 
+    with pytest.raises(DatasetError, match="not a string"):
+        load_splits(write_splits(labels=custom), allowed_labels="other")
+
 
 @pytest.mark.parametrize(
     "field,value",

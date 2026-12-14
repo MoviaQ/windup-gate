@@ -1,6 +1,7 @@
 """Gate selects a route; assist, enrich, and fallback never execute an LLM call."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 from windup_gate.policy import Policy
 from windup_gate.specialists.base import (
@@ -43,7 +44,10 @@ class Gate:
         ``LocalSpecialist`` instances.
         """
         self.router = router
-        self.policy = policy or Policy()
+        effective_policy = policy or Policy()
+        if effective_policy.allowed_labels is None and router is not None:
+            effective_policy = replace(effective_policy, allowed_labels=frozenset(router.labels))
+        self.policy = effective_policy
         self.specialists: dict[str, LocalSpecialist] = (
             dict(specialists) if specialists is not None else {}
         )

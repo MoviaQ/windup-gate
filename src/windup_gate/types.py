@@ -7,7 +7,8 @@ from typing import Any, Literal, Protocol
 
 DEFAULT_FALLBACK_LABEL = "other"
 LEGACY_V1_LABELS = ("code_help", "detect_language", "other", "summarize", "translate")
-LABELS = LEGACY_V1_LABELS
+TFIDF_ARTIFACT_KIND = "tfidf_intent"
+EMBEDDING_ARTIFACT_KIND = "embedding_intent"
 
 Route = Literal["local", "enrich", "assist", "fallback"]
 SpecialistMode = Literal["solve", "enrich"]
@@ -35,6 +36,9 @@ class Prediction:
 
 
 class Router(Protocol):
+    @property
+    def labels(self) -> tuple[str, ...]: ...
+
     def predict(self, text: str) -> Prediction: ...
 
 

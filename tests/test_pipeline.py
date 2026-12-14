@@ -12,10 +12,9 @@ from windup_gate.data import load_splits, split_labels
 from windup_gate.evaluation import compare_calibration, evaluate
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
-from windup_gate.specialists.embeddings import EMBEDDING_ARTIFACT_KIND
 from windup_gate.specialists.intent import IntentClassifier, ModelError
-from windup_gate.training import TFIDF_ARTIFACT_KIND, train, train_calibrated
-from windup_gate.types import Request
+from windup_gate.training import train, train_calibrated
+from windup_gate.types import EMBEDDING_ARTIFACT_KIND, TFIDF_ARTIFACT_KIND, Request
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -312,3 +311,9 @@ def test_intent_loader_rejects_wrong_artifact_kind(artifact):
     joblib.dump(payload, artifact)
     with pytest.raises(ModelError, match="artifact_kind"):
         IntentClassifier.load(artifact)
+
+
+def test_evaluate_rejects_model_from_different_train_split(artifact, write_splits):
+    other_dir = write_splits()
+    with pytest.raises(ValueError, match="train split"):
+        evaluate(other_dir, artifact, split="validation")

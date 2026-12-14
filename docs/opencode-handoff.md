@@ -62,7 +62,9 @@ Stan bieżący po wdrożeniu kontraktu v2 w WG-017 (każde kolejne zadanie modyf
 interfejs powinno zaktualizować tę sekcję):
 
 - `Request(text, target_text=None, requires_history=False, workspace=None, extra={})`.
-- Wymienny `Router` implementuje `predict(text) -> Prediction`.
+- Wymienny `Router` udostępnia `labels: tuple[str, ...]` i `predict(text) -> Prediction`.
+  `Gate` automatycznie zasila `Policy.allowed_labels` z `router.labels`, jeśli polityka nie
+  podała własnej listy.
 - `Prediction`: `label`, `score`, `margin`, `model_version`, `scores`, `has_features`, `score_kind`.
 - `ContextItem`: `kind` (`"file_slice" | "file_path" | "tool_hint" | "note"`), `source`,
   `path`, `start_line`, `end_line`, `content`, `score`.

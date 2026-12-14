@@ -9,8 +9,8 @@ import sklearn
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.pipeline import Pipeline
 
-from windup_gate.training import TFIDF_ARTIFACT_KIND
-from windup_gate.types import Prediction
+from windup_gate.data import parse_declared_labels
+from windup_gate.types import TFIDF_ARTIFACT_KIND, Prediction
 
 
 class ModelError(ValueError):
@@ -27,22 +27,6 @@ def _validated_pipeline(pipeline: Any) -> set[str]:
         raise ModelError("Model pipeline is not fitted or has an invalid structure") from exc
     if len(labels) < 2:
         raise ModelError("Model pipeline must define at least two distinct labels")
-    return labels
-
-
-def _declared_labels(metadata: dict[str, Any]) -> set[str] | None:
-    if "labels" not in metadata:
-        return None
-    raw = metadata["labels"]
-    if (
-        not isinstance(raw, (list, tuple))
-        or len(raw) < 2
-        or any(not isinstance(item, str) or not item.strip() for item in raw)
-    ):
-        raise ModelError("Artifact metadata 'labels' must be a list of at least two strings")
-    labels = set(raw)
-    if len(labels) != len(raw):
-        raise ModelError("Artifact metadata 'labels' must not contain duplicates")
     return labels
 
 
@@ -94,7 +78,10 @@ class IntentClassifier:
         ):
             raise ModelError("Calibrated artifact must declare a calibrated score kind")
         metadata["score_kind"] = score_kind
-        declared = _declared_labels(metadata)
+        try:
+            declared = parse_declared_labels(metadata)
+        except ValueError as exc:
+            raise ModelError(str(exc)) from exc
 
         if schema_version == 1:
             if not isinstance(pipeline, Pipeline):

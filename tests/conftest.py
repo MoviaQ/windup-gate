@@ -8,7 +8,7 @@ from typing import Any, Protocol
 import pytest
 
 from windup_gate.data import SPLITS, Example
-from windup_gate.types import LABELS
+from windup_gate.types import LEGACY_V1_LABELS
 
 SplitMutator = Callable[[str, list[dict[str, Any]]], None]
 TextTransform = Callable[[str, Example], str]
@@ -20,7 +20,7 @@ class SplitWriter(Protocol):
         directory: Path | None = None,
         *,
         change: SplitMutator | None = None,
-        labels: Sequence[str] = LABELS,
+        labels: Sequence[str] = LEGACY_V1_LABELS,
     ) -> Path: ...
 
 
@@ -48,7 +48,7 @@ def write_splits(tmp_path: Path) -> SplitWriter:
         directory: Path | None = None,
         *,
         change: SplitMutator | None = None,
-        labels: Sequence[str] = LABELS,
+        labels: Sequence[str] = LEGACY_V1_LABELS,
     ) -> Path:
         rows_by_split: dict[str, list[dict[str, Any]]] = {}
         for split in SPLITS:

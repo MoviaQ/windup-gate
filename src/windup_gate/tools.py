@@ -11,8 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from windup_gate.baselines import NEGATION_MARKERS, previous_token
-from windup_gate.data import normalized_text
+from windup_gate.text import NEGATION_MARKERS, normalized_text, previous_token
 
 
 @dataclass(frozen=True)
@@ -141,11 +140,12 @@ def validate_query_separation(*query_sets: tuple[str, Sequence[ToolQuery]]) -> N
 
 
 def _compile_keyword(keyword: str) -> re.Pattern[str] | None:
-    normalized = normalized_text(keyword)
+    """Compile an exact-word keyword, or a stem pattern when ending with ``*``."""
+    stem_wildcard = keyword.endswith("*")
+    normalized = normalized_text(keyword[:-1] if stem_wildcard else keyword)
     if not normalized:
         return None
-    last_token = normalized.rsplit(maxsplit=1)[-1]
-    suffix = r"\w{0,2}" if len(last_token) <= 4 else r"\w*"
+    suffix = r"\w*" if stem_wildcard else ""
     return re.compile(rf"(?<!\w){re.escape(normalized)}{suffix}(?!\w)")
 
 

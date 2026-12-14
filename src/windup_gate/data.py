@@ -2,10 +2,12 @@
 
 import hashlib
 import json
-import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from windup_gate.text import normalized_text
 
 SPLITS = ("train", "validation", "test")
 
@@ -23,16 +25,31 @@ class Example:
     source: str
 
 
-def normalized_text(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
-
-
 def _normalize_allowed_labels(allowed_labels: Collection[str]) -> set[str]:
+    if isinstance(allowed_labels, (str, bytes)):
+        raise DatasetError("allowed_labels must be a collection of label strings, not a string")
     if any(not isinstance(label, str) or not label.strip() for label in allowed_labels):
         raise DatasetError("allowed_labels must contain nonempty strings")
     labels = set(allowed_labels)
     if len(labels) < 2:
         raise DatasetError("allowed_labels must contain at least two distinct labels")
+    return labels
+
+
+def parse_declared_labels(metadata: Mapping[str, Any]) -> set[str] | None:
+    """Validate optional ``metadata['labels']`` shared across classifier artifacts."""
+    if "labels" not in metadata:
+        return None
+    raw = metadata["labels"]
+    if (
+        not isinstance(raw, (list, tuple))
+        or len(raw) < 2
+        or any(not isinstance(item, str) or not item.strip() for item in raw)
+    ):
+        raise ValueError("Artifact metadata 'labels' must be a list of at least two strings")
+    labels = set(raw)
+    if len(labels) != len(raw):
+        raise ValueError("Artifact metadata 'labels' must not contain duplicates")
     return labels
 
 
@@ -95,7 +112,7 @@ def split_labels(splits: Mapping[str, Sequence[Example]]) -> tuple[str, ...]:
     return tuple(sorted({row.label for row in splits["train"]}))
 
 
-def fingerprint(rows: list[Example]) -> str:
+def fingerprint(rows: Sequence[Example]) -> str:
     """Hash exactly the ordered examples consumed by training."""
     payload = [[row.id, row.text, row.label, row.group_id, row.source] for row in rows]
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode("utf-8")).hexdigest()
