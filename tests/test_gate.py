@@ -1,32 +1,122 @@
+import json
 import math
+from typing import Any
 
 import pytest
 
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
-from windup_gate.types import Prediction, Request
+from windup_gate.specialists.base import SpecialistInputError, SpecialistRuntimeError
+from windup_gate.types import (
+    ContextItem,
+    Decision,
+    Prediction,
+    Request,
+    SpecialistMode,
+    SpecialistOutcome,
+    serialize_decision,
+)
 
 
-class StubIntent:
+class StubRouter:
     def __init__(self, label="translate", score=0.9, margin=0.6, has_features=True):
         self.result = Prediction(label, score, margin, "fixture", {label: score}, has_features)
-        self.calls = []
+        self.calls: list[str] = []
 
-    def predict(self, text):
+    def predict(self, text: str) -> Prediction:
         self.calls.append(text)
         return self.result
 
 
+class StubEnrichSpecialist:
+    name: str = "code_help"
+    mode: SpecialistMode = "enrich"
+
+    def __init__(
+        self,
+        *,
+        items: tuple[ContextItem, ...] | None = None,
+        accepted: bool = True,
+        reason: str = "context_ready",
+        error: Exception | None = None,
+        outcome_mode: SpecialistMode = "enrich",
+    ):
+        self.items = (
+            (
+                ContextItem(
+                    kind="file_slice",
+                    source="stub-grep",
+                    path="src/app.py",
+                    start_line=1,
+                    end_line=5,
+                    content="def main(): pass",
+                    score=0.91,
+                ),
+            )
+            if items is None
+            else items
+        )
+        self.accepted = accepted
+        self.reason = reason
+        self.error = error
+        self.outcome_mode: SpecialistMode = outcome_mode
+        self.calls: list[Request] = []
+
+    def can_handle(self, request: Request) -> str | None:
+        if request.workspace is None:
+            return "missing_workspace"
+        return None
+
+    def run(self, request: Request) -> SpecialistOutcome:
+        self.calls.append(request)
+        if self.error is not None:
+            raise self.error
+        return SpecialistOutcome(
+            specialist=self.name,
+            mode=self.outcome_mode,
+            accepted=self.accepted,
+            reason=self.reason,
+            model_version="stub-enrich-v1",
+            context=self.items if self.accepted else (),
+            latency_ms=1.2,
+        )
+
+
+class StubSolveSpecialist:
+    name: str = "detect_language"
+    mode: SpecialistMode = "solve"
+
+    def __init__(self, payload: dict[str, Any] | None = None):
+        self.payload = payload if payload is not None else {"language": "pl"}
+        self.calls: list[Request] = []
+
+    def can_handle(self, request: Request) -> str | None:
+        return None if request.target_text else "missing_target_text"
+
+    def run(self, request: Request) -> SpecialistOutcome:
+        self.calls.append(request)
+        return SpecialistOutcome(
+            specialist=self.name,
+            mode="solve",
+            accepted=True,
+            reason="solved",
+            model_version="stub-solve-v1",
+            payload=self.payload,
+        )
+
+
 def test_assist_preserves_original_request_and_does_not_execute_task():
     original = "  Przetłumacz: nie usuwaj niczego!\n  "
-    intent = StubIntent()
-    decision = Gate(intent).analyze(Request(original, target_text="Hello"))
+    router = StubRouter()
+    decision = Gate(router).analyze(Request(original, target_text="Hello"))
     assert decision.route == "assist"
     assert decision.handler == "translate"
     assert decision.request.text == original
     assert decision.request.target_text == "Hello"
     assert decision.completed is False
-    assert intent.calls == [original]
+    assert decision.result is None
+    assert decision.context == ()
+    assert router.calls == [original]
 
 
 @pytest.mark.parametrize(
@@ -37,15 +127,15 @@ def test_assist_preserves_original_request_and_does_not_execute_task():
         ("zrób to samo", True, "history_required"),
     ],
 )
-def test_invalid_inputs_bypass_classifier(text, history, reason):
-    intent = StubIntent()
-    decision = Gate(intent, Policy(max_chars=20)).analyze(Request(text, requires_history=history))
+def test_invalid_inputs_bypass_router(text, history, reason):
+    router = StubRouter()
+    decision = Gate(router, Policy(max_chars=20)).analyze(Request(text, requires_history=history))
     assert decision.route == "fallback"
     assert decision.reason == reason
-    assert not intent.calls
+    assert not router.calls
 
 
-def test_missing_model_is_explicit_fallback():
+def test_missing_router_is_explicit_fallback():
     result = Gate(None).analyze(Request("Pomóż mi z kodem"))
     assert result.reason == "intent_model_unavailable"
     assert result.route == "fallback"
@@ -62,18 +152,19 @@ def test_missing_model_is_explicit_fallback():
     ],
 )
 def test_policy_abstains(label, score, margin, features, reason):
-    decision = Gate(StubIntent(label, score, margin, features)).analyze(Request("text"))
+    decision = Gate(StubRouter(label, score, margin, features)).analyze(Request("text"))
     assert decision.route == "fallback"
     assert decision.reason == reason
     assert decision.prediction is not None
 
 
-def test_language_detection_requires_explicit_target_and_specialist():
-    gate = Gate(StubIntent("detect_language"))
-    assert gate.analyze(Request("Jaki to język?")).reason == "missing_target_text"
+def test_unregistered_handler_routes_to_assist_not_local():
+    gate = Gate(StubRouter("detect_language"))
     result = gate.analyze(Request("Jaki to język?", target_text="Bonjour tout le monde"))
-    assert result.reason == "language_specialist_unavailable"
+    assert result.route == "assist"
+    assert result.handler == "detect_language"
     assert result.completed is False
+    assert result.result is None
 
 
 @pytest.mark.parametrize(
@@ -82,8 +173,14 @@ def test_language_detection_requires_explicit_target_and_specialist():
         {"min_score": -1},
         {"min_score": math.nan},
         {"min_score": math.inf},
+        {"min_score": True},
         {"min_margin": 1.1},
+        {"enrich_min_score": -0.1},
+        {"enrich_min_margin": 1.2},
         {"max_chars": 0},
+        {"max_chars": True},
+        {"max_context_chars": 0},
+        {"max_context_items": 0},
     ],
 )
 def test_rejects_invalid_policy_configuration(kwargs):
@@ -92,5 +189,173 @@ def test_rejects_invalid_policy_configuration(kwargs):
 
 
 def test_score_threshold_boundary_is_inclusive():
-    result = Gate(StubIntent(score=0.6, margin=0.15)).analyze(Request("text"))
+    result = Gate(StubRouter(score=0.6, margin=0.15)).analyze(Request("text"))
     assert result.route == "assist"
+
+
+def test_enrich_specialist_success_missing_workspace_and_abstention(tmp_path):
+    specialist = StubEnrichSpecialist()
+    gate = Gate(StubRouter("code_help"), specialists={"code_help": specialist})
+
+    missing = gate.analyze(Request("Znajdź błąd w funkcji"))
+    assert missing.route == "fallback"
+    assert missing.reason == "missing_workspace"
+    assert missing.handler == "code_help"
+    assert missing.completed is False
+    assert not specialist.calls
+
+    req = Request("Znajdź błąd w funkcji", workspace=tmp_path, extra={"lang": "py"})
+    enriched = gate.analyze(req)
+    assert enriched.route == "enrich"
+    assert enriched.reason == "context_ready"
+    assert enriched.handler == "code_help"
+    assert enriched.completed is False
+    assert enriched.result is None
+    assert len(enriched.context) == 1
+    assert enriched.context[0].path == "src/app.py"
+    assert specialist.calls == [req]
+
+    abstaining = StubEnrichSpecialist(accepted=False, reason="no_matches")
+    abstained = Gate(StubRouter("code_help"), specialists={"code_help": abstaining}).analyze(req)
+    assert abstained.route == "fallback"
+    assert abstained.reason == "no_matches"
+    assert abstained.completed is False
+    assert abstained.context == ()
+
+
+def test_enrich_specialist_errors_empty_context_and_mode_mismatch(tmp_path):
+    req = Request("Znajdź błąd", workspace=tmp_path)
+
+    runtime_err = StubEnrichSpecialist(error=SpecialistRuntimeError("grep crashed"))
+    decision = Gate(StubRouter("code_help"), specialists={"code_help": runtime_err}).analyze(req)
+    assert decision.route == "fallback"
+    assert decision.reason == "specialist_unavailable"
+    assert decision.handler == "code_help"
+    assert decision.error == "grep crashed"
+
+    input_err = StubEnrichSpecialist(error=SpecialistInputError("invalid_workspace"))
+    decision = Gate(StubRouter("code_help"), specialists={"code_help": input_err}).analyze(req)
+    assert decision.route == "fallback"
+    assert decision.reason == "invalid_workspace"
+    assert decision.error is None
+
+    empty_ctx = StubEnrichSpecialist(items=())
+    decision = Gate(StubRouter("code_help"), specialists={"code_help": empty_ctx}).analyze(req)
+    assert decision.route == "fallback"
+    assert decision.reason == "empty_context"
+
+    wrong_mode = StubEnrichSpecialist(outcome_mode="solve")
+    decision = Gate(StubRouter("code_help"), specialists={"code_help": wrong_mode}).analyze(req)
+    assert decision.route == "fallback"
+    assert decision.reason == "specialist_unavailable"
+    assert decision.error is not None and "mode" in decision.error
+
+
+def test_enrich_respects_context_budget_limits(tmp_path):
+    req = Request("Znajdź błąd", workspace=tmp_path)
+    big_item = ContextItem(kind="file_slice", source="stub-grep", content="x" * 51)
+    gate = Gate(
+        StubRouter("code_help"),
+        Policy(max_context_chars=50, max_context_items=2),
+        specialists={"code_help": StubEnrichSpecialist(items=(big_item,))},
+    )
+    too_long = gate.analyze(req)
+    assert too_long.route == "fallback"
+    assert too_long.reason == "context_budget_exceeded"
+    assert too_long.context == ()
+
+    many_items = tuple(
+        ContextItem(kind="file_path", source="stub-grep", path=f"f{i}.py", content="ok")
+        for i in range(3)
+    )
+    gate_items = Gate(
+        StubRouter("code_help"),
+        Policy(max_context_chars=500, max_context_items=2),
+        specialists={"code_help": StubEnrichSpecialist(items=many_items)},
+    )
+    too_many = gate_items.analyze(req)
+    assert too_many.route == "fallback"
+    assert too_many.reason == "context_too_many_items"
+    assert too_many.context == ()
+
+
+def test_solve_and_enrich_use_separate_policy_thresholds(tmp_path):
+    # Score 0.50 / margin 0.10 passes enrich (0.40 / 0.08) but fails solve (0.60 / 0.15).
+    policy = Policy(
+        min_score=0.60,
+        min_margin=0.15,
+        enrich_min_score=0.40,
+        enrich_min_margin=0.08,
+    )
+    solve_specialist = StubSolveSpecialist()
+    solve_decision = Gate(
+        StubRouter("detect_language", score=0.50, margin=0.10),
+        policy,
+        specialists={"detect_language": solve_specialist},
+    ).analyze(Request("Jaki to język?", target_text="Bonjour"))
+    assert solve_decision.route == "fallback"
+    assert solve_decision.reason == "low_confidence"
+    assert not solve_specialist.calls
+
+    enrich_specialist = StubEnrichSpecialist()
+    enrich_decision = Gate(
+        StubRouter("code_help", score=0.50, margin=0.10),
+        policy,
+        specialists={"code_help": enrich_specialist},
+    ).analyze(Request("Znajdź funkcję", workspace=tmp_path))
+    assert enrich_decision.route == "enrich"
+    assert enrich_decision.completed is False
+    assert len(enrich_specialist.calls) == 1
+
+
+def test_gate_accepts_swappable_non_ml_router(tmp_path):
+    class RuleRouter:
+        def predict(self, text: str) -> Prediction:
+            label = "code_help" if "grep" in text else "other"
+            return Prediction(
+                label=label,
+                score=0.95,
+                margin=0.9,
+                model_version="rules-fixture",
+                scores={label: 0.95},
+                score_kind="heuristic",
+            )
+
+    gate = Gate(RuleRouter(), specialists={"code_help": StubEnrichSpecialist()})
+    decision = gate.analyze(Request("grep main.py", workspace=tmp_path))
+    assert decision.route == "enrich"
+    assert decision.prediction is not None
+    assert decision.prediction.model_version == "rules-fixture"
+
+
+def test_decision_and_context_item_invariants_and_path_serialization(tmp_path):
+    req = Request("Znajdź błąd", workspace=tmp_path, extra={"nested": tmp_path / "a.py"})
+    with pytest.raises(ValueError):
+        Decision(req, "enrich", "bad", completed=True)
+    with pytest.raises(ValueError):
+        Decision(req, "local", "bad", completed=False)
+    with pytest.raises(ValueError):
+        Decision(req, "fallback", "bad", result={"k": "v"})
+    with pytest.raises(ValueError):
+        Decision(req, "local", "bad", completed=True, context=(ContextItem("note", "s"),))
+
+    with pytest.raises(ValueError):
+        ContextItem(kind="note", source="   ")
+    with pytest.raises(ValueError):
+        ContextItem(kind="file_slice", source="s", start_line=0)
+    with pytest.raises(ValueError):
+        ContextItem(kind="file_slice", source="s", end_line=0)
+    with pytest.raises(ValueError):
+        ContextItem(kind="file_slice", source="s", start_line=10, end_line=5)
+    with pytest.raises(ValueError):
+        ContextItem(kind="note", source="s", score=math.nan)
+
+    gate = Gate(StubRouter("code_help"), specialists={"code_help": StubEnrichSpecialist()})
+    decision = gate.analyze(req)
+    payload = serialize_decision(decision)
+    encoded = json.dumps(payload, allow_nan=False)
+    decoded = json.loads(encoded)
+    assert decoded["request"]["workspace"] == str(tmp_path)
+    assert decoded["request"]["extra"]["nested"] == str(tmp_path / "a.py")
+    assert decoded["route"] == "enrich"
+    assert decoded["context"][0]["path"] == "src/app.py"

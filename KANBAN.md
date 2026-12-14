@@ -26,7 +26,6 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Trudność | Zależności | Zakres główny |
 |---|---|---|---|---|
-| WG-017 | [Nowy kontrakt v2 i rejestr specjalistów (solve + enrich)](docs/tasks.md#wg-017--nowy-kontrakt-v2-i-rejestr-specjalistów-solve--enrich) | 🔴 Trudne | WG-016 | `types.py`, nowy `specialists/base.py`, wymienny `Router`, `gate.py`, `policy.py` (osobne progi `solve`/`enrich` + budżet kontekstu), migracja `specialists/language.py`, serializer `Path` w CLI |
 | WG-018 | [Dynamiczna taksonomia (odpięcie od stałej LABELS)](docs/tasks.md#wg-018--dynamiczna-taksonomia-odpięcie-od-stałej-labels) | 🟡 Średnie+ | WG-017 | `data.py`, `training.py`, `specialists/intent.py`, `policy.py`, `evaluation.py`, poprawa granic słów w `baselines.py`/`tools.py` |
 | WG-019 | [Konfiguracja `gate.toml` i modernizacja CLI (`preflight`)](docs/tasks.md#wg-019--konfiguracja-gatetoml-i-modernizacja-cli-preflight) | 🟡 Średnie | WG-017, WG-018 | nowy `config.py`, `cli.py` (`preflight`, `train --calibrated`, ogólne błędy), `README.md` |
 | WG-020 | [Lokalny daemon (`windup-gate serve`) i hook przed LLM](docs/tasks.md#wg-020--lokalny-daemon-windup-gate-serve-i-hook-przed-llm) | 🔴 Trudne | WG-019 | nowy `server.py` (localhost/socket), klient w `cli.py`, `docs/integration-hooks.md` |
@@ -42,7 +41,9 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-017 | Nowy kontrakt v2 i rejestr specjalistów (solve + enrich) | Antigravity | Kontrakt v2 w `types.py` (`ContextItem`, `SpecialistOutcome`, `Request.workspace/extra`, `Decision.result: dict \| None`, `Decision.context`, `serialize_decision`), `LocalSpecialist` + wyjątki w `specialists/base.py`, `Gate` z wymiennym `Router` i rejestrem `specialists` bez hardcodu języka, `Policy` z osobnymi progami `solve`/`enrich` i budżetem kontekstu, migracja `WindupLanguageSpecialist`, keyword args w `cli.py`, aktualizacja `docs/opencode-handoff.md`. Testy: 159 passed, 1 skipped (93,71% pokrycia) + 38 passed z rzeczywistymi lokalnymi wagami `windup-language-recog`, `ruff`, `pyright`, `uv build` OK. |
 
 ## Gotowe
 

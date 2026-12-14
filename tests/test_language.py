@@ -1,5 +1,6 @@
 import importlib
 import json
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +13,13 @@ from windup_gate.specialists.language import (
     LanguageModelError,
     WindupLanguageSpecialist,
 )
-from windup_gate.types import LanguagePrediction, Prediction, Request
+from windup_gate.types import (
+    LanguagePrediction,
+    Prediction,
+    Request,
+    SpecialistMode,
+    SpecialistOutcome,
+)
 
 
 class Intent:
@@ -20,19 +27,28 @@ class Intent:
         self.label = label
         self.score = score
 
-    def predict(self, text):
+    def predict(self, text: str) -> Prediction:
         return Prediction(self.label, self.score, 0.9, "intent-fixture", {self.label: self.score})
 
 
 class Language:
+    name: str = "detect_language"
+    mode: SpecialistMode = "solve"
+
     def __init__(self, *, uncertain=False, calibrated=True):
-        self.calls = []
+        self.calls: list[str] = []
         self.uncertain = uncertain
         self.calibrated = calibrated
 
-    def predict(self, text):
-        self.calls.append(text)
-        return LanguagePrediction(
+    def can_handle(self, request: Request) -> str | None:
+        if not request.target_text or not request.target_text.strip():
+            return "missing_target_text"
+        return None
+
+    def run(self, request: Request) -> SpecialistOutcome:
+        assert request.target_text is not None
+        self.calls.append(request.target_text)
+        prediction = LanguagePrediction(
             "und" if self.uncertain else "pl",
             "pl",
             0.99,
@@ -41,20 +57,36 @@ class Language:
             self.calibrated,
             "language-fixture",
         )
+        if not prediction.calibrated:
+            return SpecialistOutcome(
+                self.name, self.mode, False, "language_uncalibrated", prediction.model_version
+            )
+        if prediction.uncertain or prediction.language == "und":
+            return SpecialistOutcome(
+                self.name, self.mode, False, "language_uncertain", prediction.model_version
+            )
+        return SpecialistOutcome(
+            self.name,
+            self.mode,
+            True,
+            "language_identified",
+            prediction.model_version,
+            payload=asdict(prediction),
+        )
 
 
 def test_gate_executes_language_task_on_target_only():
     language = Language()
     request = Request("What language is this?", "  Nie mogę zalogować się do konta.  ")
-    result = Gate(Intent(), language=language).analyze(request)
+    result = Gate(Intent(), specialists={"detect_language": language}).analyze(request)
     assert result.route == "local"
     assert result.completed is True
     assert result.handler == "detect_language"
     assert result.result is not None
     assert result.prediction is not None
-    assert result.result.language == "pl"
+    assert result.result["language"] == "pl"
     assert result.prediction.model_version == "intent-fixture"
-    assert result.result.model_version == "language-fixture"
+    assert result.result["model_version"] == "language-fixture"
     assert result.request == request
     assert language.calls == [request.target_text]
 
@@ -70,7 +102,10 @@ def test_gate_executes_language_task_on_target_only():
 )
 def test_language_model_is_not_used_for_other_or_rejected_requests(intent, input_request):
     language = Language()
-    assert Gate(intent, language=language).analyze(input_request).completed is False
+    assert (
+        Gate(intent, specialists={"detect_language": language}).analyze(input_request).completed
+        is False
+    )
     assert not language.calls
 
 
@@ -83,7 +118,9 @@ def test_language_model_is_not_used_for_other_or_rejected_requests(intent, input
 )
 def test_gate_preserves_upstream_abstention_and_requires_calibration(uncertain, calibrated, reason):
     language = Language(uncertain=uncertain, calibrated=calibrated)
-    result = Gate(Intent(), language=language).analyze(Request("language", "Hello world"))
+    result = Gate(Intent(), specialists={"detect_language": language}).analyze(
+        Request("language", "Hello world")
+    )
     assert result.route == "fallback"
     assert result.reason == reason
     assert result.completed is False
@@ -92,9 +129,12 @@ def test_gate_preserves_upstream_abstention_and_requires_calibration(uncertain, 
 
 def test_missing_weights_have_actionable_error_and_no_completed_result(tmp_path):
     language = WindupLanguageSpecialist(tmp_path / "missing.pt")
-    result = Gate(Intent(), language=language).analyze(Request("language", "Hello world"))
-    assert result.reason == "language_model_unavailable"
-    assert result.error
+    result = Gate(Intent(), specialists={"detect_language": language}).analyze(
+        Request("language", "Hello world")
+    )
+    assert result.reason == "specialist_unavailable"
+    assert result.handler == "detect_language"
+    assert result.error is not None
     assert "missing.pt" in result.error
     assert result.completed is False
 
@@ -109,7 +149,7 @@ def backend(tmp_path, monkeypatch):
         "uncertain": False,
         "calibrated": True,
     }
-    calls = []
+    calls: list[tuple[str, str]] = []
 
     class Backend:
         languages = ["pl", "en"]
@@ -149,6 +189,29 @@ def test_adapter_loads_once_and_keeps_upstream_score(backend):
     assert result.confidence == 0.99
     assert result.score_kind == "upstream_calibrated_probability"
     assert result.model_version.startswith("windup-language-recog-sha256-")
+
+
+def test_adapter_run_returns_specialist_outcome_and_respects_abstention(backend):
+    specialist, details, _, _ = backend
+    outcome = specialist.run(Request("Jaki to język?", target_text="Polski tekst"))
+    assert outcome.accepted is True
+    assert outcome.mode == "solve"
+    assert outcome.reason == "language_identified"
+    assert outcome.payload["language"] == "pl"
+    assert outcome.latency_ms is not None and outcome.latency_ms >= 0
+
+    details.update(language="und", uncertain=True)
+    uncertain = specialist.run(Request("Jaki to język?", target_text="wspólne słowo"))
+    assert uncertain.accepted is False
+    assert uncertain.reason == "language_uncertain"
+
+    details.update(language="pl", uncertain=False, calibrated=False)
+    uncalibrated = specialist.run(Request("Jaki to język?", target_text="Polski tekst"))
+    assert uncalibrated.accepted is False
+    assert uncalibrated.reason == "language_uncalibrated"
+
+    with pytest.raises(LanguageInputError, match="missing_target_text"):
+        specialist.run(Request("Jaki to język?"))
 
 
 @pytest.mark.parametrize(
@@ -226,8 +289,11 @@ def test_checkpoint_load_failure_becomes_explained_fallback(backend, monkeypatch
         raise failure
 
     monkeypatch.setattr(modules["language_detector"], "LanguageDetector", fail)
-    result = Gate(Intent(), language=specialist).analyze(Request("language", "Hello world"))
-    assert result.reason == "language_model_unavailable"
+    result = Gate(Intent(), specialists={"detect_language": specialist}).analyze(
+        Request("language", "Hello world")
+    )
+    assert result.reason == "specialist_unavailable"
+    assert result.handler == "detect_language"
     assert result.error is not None
     assert str(failure) in result.error
     assert result.completed is False
@@ -262,8 +328,11 @@ def test_backend_inference_failure_becomes_explained_fallback(backend, monkeypat
         raise RuntimeError("fixture inference error")
 
     monkeypatch.setattr(modules["language_detector"].LanguageDetector, "predict_details", fail)
-    result = Gate(Intent(), language=specialist).analyze(Request("language", "Hello world"))
-    assert result.reason == "language_model_unavailable"
+    result = Gate(Intent(), specialists={"detect_language": specialist}).analyze(
+        Request("language", "Hello world")
+    )
+    assert result.reason == "specialist_unavailable"
+    assert result.handler == "detect_language"
     assert result.error is not None
     assert "fixture inference error" in result.error
     assert result.completed is False
@@ -271,14 +340,18 @@ def test_backend_inference_failure_becomes_explained_fallback(backend, monkeypat
 
 def test_gate_rejects_target_too_long_without_running_specialist():
     language = Language()
-    result = Gate(Intent(), language=language).analyze(Request("language", "a" * 20_001))
+    result = Gate(Intent(), specialists={"detect_language": language}).analyze(
+        Request("language", "a" * 20_001)
+    )
     assert result.reason == "target_too_long"
     assert not language.calls
 
 
 def test_gate_preserves_input_rejection_reason(backend):
     specialist, _, _, _ = backend
-    result = Gate(Intent(), language=specialist).analyze(Request("language", "123 !!!"))
+    result = Gate(Intent(), specialists={"detect_language": specialist}).analyze(
+        Request("language", "123 !!!")
+    )
     assert result.route == "fallback"
     assert result.reason == "insufficient_language_text"
     assert result.result is None
@@ -334,7 +407,10 @@ def test_real_windup_model_if_explicitly_requested():
         pytest.skip(
             "Set WINDUP_LANGUAGE_TEST_MODEL and PYTHONPATH for the offline integration test"
         )
-    gate = Gate(Intent(), language=WindupLanguageSpecialist(Path(model_path)))
+    gate = Gate(
+        Intent(),
+        specialists={"detect_language": WindupLanguageSpecialist(Path(model_path))},
+    )
     for text, expected in [
         ("Nie mogę zalogować się do mojego konta po zmianie hasła.", "pl"),
         ("I cannot sign in to my account after changing my password.", "en"),
@@ -343,5 +419,5 @@ def test_real_windup_model_if_explicitly_requested():
         decision = gate.analyze(Request("Jaki to język?", text))
         assert decision.route == "local", decision
         assert decision.result is not None
-        assert decision.result.language == expected
+        assert decision.result["language"] == expected
     assert gate.analyze(Request("Jaki to język?", "123 !!!")).route == "fallback"
