@@ -50,6 +50,8 @@ def test_gate_executes_language_task_on_target_only():
     assert result.route == "local"
     assert result.completed is True
     assert result.handler == "detect_language"
+    assert result.result is not None
+    assert result.prediction is not None
     assert result.result.language == "pl"
     assert result.prediction.model_version == "intent-fixture"
     assert result.result.model_version == "language-fixture"
@@ -226,6 +228,7 @@ def test_checkpoint_load_failure_becomes_explained_fallback(backend, monkeypatch
     monkeypatch.setattr(modules["language_detector"], "LanguageDetector", fail)
     result = Gate(Intent(), language=specialist).analyze(Request("language", "Hello world"))
     assert result.reason == "language_model_unavailable"
+    assert result.error is not None
     assert str(failure) in result.error
     assert result.completed is False
 
@@ -261,6 +264,7 @@ def test_backend_inference_failure_becomes_explained_fallback(backend, monkeypat
     monkeypatch.setattr(modules["language_detector"].LanguageDetector, "predict_details", fail)
     result = Gate(Intent(), language=specialist).analyze(Request("language", "Hello world"))
     assert result.reason == "language_model_unavailable"
+    assert result.error is not None
     assert "fixture inference error" in result.error
     assert result.completed is False
 
@@ -338,5 +342,6 @@ def test_real_windup_model_if_explicitly_requested():
     ]:
         decision = gate.analyze(Request("Jaki to język?", text))
         assert decision.route == "local", decision
+        assert decision.result is not None
         assert decision.result.language == expected
     assert gate.analyze(Request("Jaki to język?", "123 !!!")).route == "fallback"

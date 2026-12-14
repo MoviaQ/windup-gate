@@ -10,13 +10,16 @@ The files are frozen before experiments. Additions require a new dataset version
 and a new directory; do not edit the committed JSONL in place.
 """
 
+import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
+from typing import Any
 
 from windup_gate.data import fingerprint, load_splits
-from windup_gate.types import LABELS
 
+CURATED_V1_LABELS = ("code_help", "detect_language", "other", "summarize", "translate")
 SEED = 20261208
 SOURCE = "synthetic-opencode-curated-v1"
 SPLITS = ("train", "validation", "test")
@@ -362,7 +365,7 @@ def group_split(label: str, index: int) -> str:
 
 def rows_for(split: str) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    for label in LABELS:
+    for label in CURATED_V1_LABELS:
         for index in range(len(GROUPS[label])):
             if group_split(label, index) != split:
                 continue
@@ -379,46 +382,84 @@ def rows_for(split: str) -> list[dict[str, str]]:
     return rows
 
 
-def main() -> None:
-    assert set(GROUPS) == set(LABELS)
+def build_dataset(output: Path = OUTPUT, *, force: bool = False) -> dict[str, Any]:
+    targets = [output / f"{split}.jsonl" for split in SPLITS] + [output / "manifest.json"]
+    existing = [path for path in targets if path.exists()]
+    if existing and not force:
+        joined = ", ".join(str(path) for path in existing)
+        raise FileExistsError(
+            f"Refusing to overwrite frozen curated dataset files ({joined}). "
+            "Pass --force to regenerate intentionally."
+        )
+    if set(GROUPS) != set(CURATED_V1_LABELS):
+        raise ValueError("GROUPS keys do not match CURATED_V1_LABELS")
     for label, groups in GROUPS.items():
-        assert len(groups) == sum(GROUP_SPLIT_SIZES.values()), label
-        assert all(len(group) == 2 for group in groups), label
-    manifest: dict[str, object] = {
+        if len(groups) != sum(GROUP_SPLIT_SIZES.values()):
+            raise ValueError(f"Unexpected group count for {label}")
+        if not all(len(group) == 2 for group in groups):
+            raise ValueError(f"Expected 2 variants per group for {label}")
+
+    output.mkdir(parents=True, exist_ok=True)
+    file_sha256: dict[str, str] = {}
+    groups_manifest: dict[str, dict[str, str]] = {}
+    counts: dict[str, dict[str, int]] = {}
+    for split in SPLITS:
+        rows = rows_for(split)
+        path = output / f"{split}.jsonl"
+        text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        path.write_text(text, encoding="utf-8")
+        counts[split] = {
+            label: sum(row["label"] == label for row in rows) for label in CURATED_V1_LABELS
+        }
+        file_sha256[split] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    for label in CURATED_V1_LABELS:
+        groups_manifest[label] = {
+            f"{label}-{index:02d}": group_split(label, index) for index in range(len(GROUPS[label]))
+        }
+    loaded = load_splits(output)
+    manifest: dict[str, Any] = {
         "source": SOURCE,
         "seed": SEED,
-        "labels": list(LABELS),
+        "labels": list(CURATED_V1_LABELS),
         "group_split_sizes": GROUP_SPLIT_SIZES,
         "rule": (
             "For each label, order group indices by sha256(f'{seed}:{label}:{index}'); "
             "first 15 groups -> train, next 5 -> validation, last 5 -> test."
         ),
-        "groups": {},
-        "split_counts": {},
-        "file_sha256": {},
+        "groups": groups_manifest,
+        "split_counts": counts,
+        "file_sha256": file_sha256,
+        "fingerprints": {split: fingerprint(loaded[split]) for split in SPLITS},
     }
-    groups_manifest: dict[str, dict[str, str]] = {}
-    counts: dict[str, dict[str, int]] = {}
-    for split in SPLITS:
-        rows = rows_for(split)
-        path = OUTPUT / f"{split}.jsonl"
-        text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
-        path.write_text(text, encoding="utf-8")
-        counts[split] = {label: sum(row["label"] == label for row in rows) for label in LABELS}
-        manifest["file_sha256"][split] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    for label in LABELS:
-        groups_manifest[label] = {
-            f"{label}-{index:02d}": group_split(label, index) for index in range(len(GROUPS[label]))
-        }
-    manifest["groups"] = groups_manifest
-    manifest["split_counts"] = counts
-    manifest["fingerprints"] = {split: fingerprint(load_splits(OUTPUT)[split]) for split in SPLITS}
-    (OUTPUT / "manifest.json").write_text(
+    (output / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=OUTPUT,
+        help="Target directory for generated JSONL files and manifest.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite existing frozen dataset files.",
+    )
+    args = parser.parse_args(argv)
+    try:
+        manifest = build_dataset(args.output, force=args.force)
+    except FileExistsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     for split in SPLITS:
-        print(split, counts[split], manifest["fingerprints"][split])
+        print(split, manifest["split_counts"][split], manifest["fingerprints"][split])
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -14,13 +14,13 @@ import argparse
 import json
 import os
 import platform
-import resource
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 import sklearn
+from _common import memory_mb, percentile
 from sklearn.metrics import f1_score
 
 from windup_gate.baselines import classify
@@ -35,12 +35,6 @@ from windup_gate.types import LABELS, Prediction
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEFAULT_TEXT = "Przetłumacz wiadomość na angielski"
-
-
-def percentile(values: list[float], percent: float) -> float:
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(percent / 100 * len(ordered)) - 1))
-    return ordered[index]
 
 
 def timed_predictions(model: Any, texts: list[str], repeats: int) -> list[float]:
@@ -117,11 +111,6 @@ def encoder_size(model: Any) -> int | None:
         return None
     files = [path for snapshot in snapshots.iterdir() for path in snapshot.rglob("*")]
     return sum(path.stat().st_size for path in files if path.is_file())
-
-
-def memory_mb() -> float:
-    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return usage / (1024 * 1024) if platform.system() == "Darwin" else usage / 1024
 
 
 def main() -> int:

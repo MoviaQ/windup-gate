@@ -18,9 +18,7 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak. Plan przebudowy na architekturę pre-routera v2 jest gotowy w
-[plans/v2-prerouter-architecture.md](plans/v2-prerouter-architecture.md).
-Sugerowany start: **WG-016** (porządki techniczne), potem **WG-017** (kontrakt v2 + tryb `enrich`).
+Brak.
 
 ## Gotowe do wzięcia
 
@@ -28,7 +26,6 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Trudność | Zależności | Zakres główny |
 |---|---|---|---|---|
-| WG-016 | [Porządki techniczne i jakość bazy kodu](docs/tasks.md#wg-016--porządki-techniczne-i-jakość-bazy-kodu) | 🟢 Łatwe | Brak | `evaluation.py` (deduplikacja `_is_accepted`), `tests/conftest.py`, `pyright` dla `tests/`, helpery w `benchmarks/`, ochrona `data/curated/build.py`, aktualizacja `project-scope.md` i `opencode-handoff.md` pod v2 |
 | WG-017 | [Nowy kontrakt v2 i rejestr specjalistów (solve + enrich)](docs/tasks.md#wg-017--nowy-kontrakt-v2-i-rejestr-specjalistów-solve--enrich) | 🔴 Trudne | WG-016 | `types.py`, nowy `specialists/base.py`, wymienny `Router`, `gate.py`, `policy.py` (osobne progi `solve`/`enrich` + budżet kontekstu), migracja `specialists/language.py`, serializer `Path` w CLI |
 | WG-018 | [Dynamiczna taksonomia (odpięcie od stałej LABELS)](docs/tasks.md#wg-018--dynamiczna-taksonomia-odpięcie-od-stałej-labels) | 🟡 Średnie+ | WG-017 | `data.py`, `training.py`, `specialists/intent.py`, `policy.py`, `evaluation.py`, poprawa granic słów w `baselines.py`/`tools.py` |
 | WG-019 | [Konfiguracja `gate.toml` i modernizacja CLI (`preflight`)](docs/tasks.md#wg-019--konfiguracja-gatetoml-i-modernizacja-cli-preflight) | 🟡 Średnie | WG-017, WG-018 | nowy `config.py`, `cli.py` (`preflight`, `train --calibrated`, ogólne błędy), `README.md` |
@@ -45,7 +42,9 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-016 | Porządki techniczne i jakość bazy kodu | Antigravity | Usunięto `_is_accepted()` w `evaluation.py` (jedno źródło prawdy przez `Policy.rejection_reason()`), wydzielono `write_splits`/`write_split_records` do `tests/conftest.py`, rozszerzono `pyright` o `tests/`, ujednolicono `percentile()`/`memory_mb()` w `benchmarks/_common.py`, dodano ochronę `--force` i lokalne `CURATED_V1_LABELS` w `data/curated/build.py`, zaktualizowano `docs/project-scope.md` i `docs/opencode-handoff.md` pod v2. Sprawdzenia: 145 passed, 1 skipped (92,89% pokrycia), `ruff check`/`format`, `pyright` (z `tests/`), `uv build` OK. Bez zmian wag, danych ani zewnętrznego CLI. |
 
 ## Gotowe
 

@@ -233,25 +233,14 @@ def calibration_summary(predictions: list[Prediction], truth: list[str]) -> dict
     }
 
 
-def _is_accepted(prediction: Prediction, min_score: float, min_margin: float) -> bool:
-    return (
-        prediction.has_features
-        and prediction.label in LABELS
-        and prediction.label != "other"
-        and math.isfinite(prediction.score)
-        and math.isfinite(prediction.margin)
-        and prediction.score >= min_score
-        and prediction.margin >= min_margin
-    )
-
-
 def _threshold_metrics(
     predictions: list[Prediction], truth: list[str], min_score: float, min_margin: float
 ) -> dict[str, Any]:
+    policy = Policy(min_score=min_score, min_margin=min_margin)
     accepted = [
         (prediction, expected)
         for prediction, expected in zip(predictions, truth, strict=True)
-        if _is_accepted(prediction, min_score, min_margin)
+        if policy.rejection_reason(prediction) is None
     ]
     correct = sum(prediction.label == expected for prediction, expected in accepted)
     return {
@@ -286,13 +275,21 @@ def select_policy_thresholds(
     score_values = sorted(
         {
             0.0,
-            *(prediction.score for prediction in predictions if math.isfinite(prediction.score)),
+            *(
+                prediction.score
+                for prediction in predictions
+                if math.isfinite(prediction.score) and 0.0 <= prediction.score <= 1.0
+            ),
         }
     )
     margin_values = sorted(
         {
             0.0,
-            *(prediction.margin for prediction in predictions if math.isfinite(prediction.margin)),
+            *(
+                prediction.margin
+                for prediction in predictions
+                if math.isfinite(prediction.margin) and 0.0 <= prediction.margin <= 1.0
+            ),
         }
     )
     points: list[dict[str, Any]] = []
@@ -435,6 +432,11 @@ def compare_calibration(
             target_coverage=target_coverage,
         )
         selected = selection["selected"]
+        selected_policy = (
+            Policy(min_score=selected["min_score"], min_margin=selected["min_margin"])
+            if selected
+            else None
+        )
         errors = []
         for row, prediction in zip(rows, predictions, strict=True):
             if row.label == prediction.label:
@@ -447,13 +449,10 @@ def compare_calibration(
                     "score": prediction.score,
                     "margin": prediction.margin,
                     "has_features": prediction.has_features,
-                    "accepted_default": _is_accepted(
-                        prediction, default_policy.min_score, default_policy.min_margin
-                    ),
-                    "accepted_selected": _is_accepted(
-                        prediction,
-                        selected["min_score"] if selected else 1.0,
-                        selected["min_margin"] if selected else 1.0,
+                    "accepted_default": default_policy.rejection_reason(prediction) is None,
+                    "accepted_selected": (
+                        selected_policy is not None
+                        and selected_policy.rejection_reason(prediction) is None
                     ),
                 }
             )

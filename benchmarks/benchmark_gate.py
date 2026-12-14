@@ -12,10 +12,8 @@ says "not measured" instead of inventing a result.
 
 import argparse
 import json
-import math
 import os
 import platform
-import resource
 import statistics
 import subprocess
 import sys
@@ -25,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import sklearn
+from _common import memory_mb, percentile
 
 from windup_gate.policy import Policy
 from windup_gate.specialists.intent import IntentClassifier
@@ -41,12 +40,6 @@ BENCHMARK_TEXTS = (
     "Wyjaśnij, dlaczego ten kod w Pythonie zwraca wyjątek przy pustej liście",
 )
 LANGUAGE_TEXT = "To jest przykładowe zdanie po polsku. Nie mogę się zalogować."
-
-
-def percentile(values: list[float], percent: float) -> float:
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, math.ceil(percent / 100 * len(ordered)) - 1))
-    return ordered[index]
 
 
 def summary_ms(values: list[float]) -> dict[str, float]:
@@ -84,12 +77,6 @@ def process_startup_ms(repeats: int) -> list[float]:
         if result.returncode != 0:
             raise RuntimeError(f"startup probe failed: {result.stderr}")
     return values
-
-
-def memory_mb() -> float:
-    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # macOS reports bytes; Linux reports KiB.
-    return usage / (1024 * 1024) if platform.system() == "Darwin" else usage / 1024
 
 
 def language_measurements(source: str | None, weights: str | None, repeats: int) -> dict[str, Any]:

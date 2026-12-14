@@ -1,200 +1,121 @@
 # WindUp Gate — zakres i sens projektu
 
-Stan opisu: 2026-10-10. Ten dokument wyjaśnia projekt nowej osobie lub sesji agenta,
-bez znajomości wcześniejszej rozmowy. Status i właścicieli pracy sprawdzaj w
-[KANBAN.md](../KANBAN.md), a wymagania implementacyjne w [kartach zadań](tasks.md).
+Stan opisu: 2026-12-14. Ten dokument wyjaśnia projekt nowej osobie lub sesji agenta,
+bez znajomości wcześniejszej rozmowy. Architektura docelowa v2 jest opisana w
+[planie przebudowy v2](../plans/v2-prerouter-architecture.md), status i właściciele
+w [KANBAN.md](../KANBAN.md), a szczegółowe wymagania w [kartach zadań](tasks.md).
 
 ## 1. Co budujemy i po co
 
-WindUp Gate to hobbystyczny, edukacyjny projekt w Pythonie. Sprawdzamy, ile prostych
-decyzji przed dużym modelem generującym tekst można oddać małym lokalnym klasyfikatorom.
-Chcemy przy okazji nauczyć się przygotowania danych, treningu, oceny błędów,
-niepewności modelu i łączenia specjalistów w działający program.
+WindUp Gate to hobbystyczny, edukacyjny projekt w Pythonie rozwijany w kierunku
+**lokalnego pre-routera (pre-flight) przed dużym modelem LLM**.
+Sprawdzamy, ile prostych decyzji i pracy przygotowawczej można wykonać małymi,
+szybkimi modelami lokalnymi — albo **przejmując proste zadanie w całości**
+(np. detekcja języka), albo **przygotowując gotowy kontekst** dla dużego LLM
+(np. pliki/fragmenty znalezione lokalnie przez przyszłego adaptera `anna-grep`),
+zamiast zmuszać duży model do wielorundowej eksploracji.
 
-Przykładowe decyzje: „jakie to zadanie?”, „w jakim języku jest tekst?”, a w dalszym
-etapie „które instrukcje lub narzędzia są potrzebne do tego zadania?”. Klasyfikator
-zwraca etykietę lub ocenę, zamiast pisać odpowiedź na dowolny temat.
-
-Docelowa zasada:
+Docelowy przepływ decyzji w v2:
 
 ```text
-Oryginalne żądanie
-  -> kontrola wejścia
-  -> mały klasyfikator intencji
-  -> polityka: przyjąć decyzję czy odstąpić?
-       -> lokalny specjalista potrafi wykonać całe zadanie: local + wynik
-       -> wiemy, do kogo skierować zadanie: assist + propozycja wykonawcy
-       -> brak wystarczającej podstawy: fallback + powód
+Oryginalne żądanie (+ opcjonalny workspace / metadane)
+  -> kontrola wejścia (bez cichego obcinania)
+  -> Router (klasyfikator / reguły / hybryda)
+  -> Polityka (osobne progi dla solve i enrich, budżet kontekstu, abstynencja)
+       -> specjalista typu "solve" kończy zadanie sam: local (completed=True)
+       -> specjalista typu "enrich" przygotowuje kontekst dla LLM: enrich (completed=False)
+       -> brak pewności, brak specjalisty, błąd lub przekroczenie budżetu: fallback (completed=False)
 ```
 
-Duży model może kiedyś być odbiorcą `assist` lub `fallback`, ale obecnie Gate go nie
-wywołuje. Fallback kończy się opisem decyzji w JSON. Nie oznacza automatycznego
-wysłania danych do API. Potencjalne oszczędności czasu, tokenów i kosztów wymagają
-osobnego eksperymentu; samo rozpoznanie intencji ich nie dowodzi.
+Duży LLM jest potencjalnym odbiorcą wyników `enrich` i `fallback`, ale sam Gate
+go nie wywołuje i nie wykonuje ukrytych zapytań sieciowych. Oszczędności czasu,
+tokenów i kosztów wymagają osobnego benchmarku end-to-end (WG-023); sama
+klasyfikacja intencji ich nie dowodzi.
 
-## 2. Co już istnieje
+## 2. Co już istnieje (stan po v1, przed przebudową v2)
 
 | Element | Obecny stan | Ograniczenie |
 |---|---|---|
-| CLI `train`, `analyze`, `evaluate` | Działa lokalnie | Brak serwera HTTP i interfejsu graficznego |
-| Klasyfikator intencji | TF-IDF + regresja logistyczna, pięć etykiet | Trening na małym syntetycznym demo; polecenia po polsku |
-| Polityka decyzji | Progi score i margin, odrzucenie pustych/długich wejść i jawnej potrzeby historii | Progi demonstracyjne, brak niezawodnego wykrywania negacji i wielu intencji |
-| Identyfikacja języka | Adapter istniejącego `MoviaQ/windup-language-recog` | Wymaga lokalnych źródeł, wag i opcjonalnych zależności |
-| Wykonanie lokalne | Rozpoznanie języka podanego tekstu | Tłumaczenie, streszczanie i pomoc w kodzie nie mają wykonawców |
-| Ewaluacja | Metryki intencji, błędy, baseline najczęstszej klasy | Nie mierzy skuteczności wykonania całych zadań |
-| Dane | 100 przykładów demo: 60 train / 20 validation / 20 test | Syntetyczne, autor: Codex; brak rzeczywistych danych użytkownika |
+| CLI `train`, `analyze`, `evaluate` | Działa lokalnie | Konfiguracja przez flagi; brak `gate.toml`, `preflight` i daemona (WG-019, WG-020) |
+| Klasyfikator intencji | TF-IDF + regresja logistyczna (surowa i skalibrowana sigmoidem) | 5 sztywnych etykiet v1 w core; trening na syntetycznych danych (WG-018) |
+| Polityka decyzji | Progi score i margin, odrzucenie pustych/długich wejść i jawnej potrzeby historii | Wspólne progi; brak osobnych progów `solve`/`enrich` i budżetu kontekstu (WG-017) |
+| Identyfikacja języka | Adapter istniejącego `MoviaQ/windup-language-recog` | Podpięty na sztywno w `Gate`; zimny start PyTorch ~2,16 s w CLI (WG-017, WG-020) |
+| Narzędzia porównawcze i badania | Reguły słów kluczowych, selektor katalogu narzędzi, benchmark latencji, eksperyment z embeddingami | Moduły badawcze nie są jeszcze wpięte w wspólny interfejs routera v2 |
+| Dane | 100 przykładów `data/demo/` + 250 `data/curated/` | 100% syntetyczne; przegląd człowieka i zbiór realnych promptów nadal przed nami (WG-021) |
 
-Detektor języka jest już projektem użytkownika i został podłączony w WG-006.
-Nie zaczynamy jego treningu od nowa. Źródła i wagi pozostają w osobnym repo:
+Detektor języka jest już projektem użytkownika i został podpięty w WG-006.
+Nie trenujemy drugiego detektora. Źródła i wagi pozostają w osobnym repo:
 [MoviaQ/windup-language-recog](https://github.com/MoviaQ/windup-language-recog).
 Instrukcja konfiguracji jest w [README](../README.md#istniejący-detektor-języka),
 a wersja, licencje i dowody integracji w [raporcie](../reports/language-integration.md).
 
 Ważne rozróżnienie: język **polecenia** i język **analizowanego tekstu** to dwie rzeczy.
 Intencję rozpoznajemy z `Request.text`; język z `Request.target_text`.
-Obsługa wielu języków tekstu przez detektor nie czyni klasyfikatora intencji wielojęzycznym.
 
-## 3. Zakres pierwszego etapu
+## 3. Kierunek prac w v2
 
-Na tym etapie utrzymujemy jeden klasyfikator intencji, jednego istniejącego specjalistę
-językowego i prostą, jawną politykę. Zanim dodamy kolejne modele, potrzebujemy:
+Przebudowa v2 jest rozbita na małe, niezależne kroki (każdy kończy się zielonymi testami):
 
-1. Porównania klasyfikatora z prostymi regułami słów kluczowych (WG-007).
-2. Lepszych, opisanych danych oraz przeglądu trudnych przykładów (WG-008).
-3. Wyjaśnienia działania obecnego modelu na przykładach (WG-009).
-4. Oceny progów na lepszych danych i pomiarów zasobów (WG-010, WG-011).
+1. **WG-016** — porządki techniczne (deduplikacja `_is_accepted`, `tests/conftest.py`,
+   `pyright` dla testów, wspólne helpery benchmarków, ochrona `data/curated/build.py`).
+2. **WG-017** — kontrakt v2 (`ContextItem`, `SpecialistOutcome`, `LocalSpecialist` w trybach
+   `solve`/`enrich`), wymienny `Router`, rejestr specjalistów w `Gate` oraz osobne progi i budżet
+   kontekstu w `Policy`.
+3. **WG-018** — dynamiczna taksonomia bez sztywnej 5-tki `LABELS` w core'u.
+4. **WG-019** — konfiguracja `gate.toml` oraz komendy `preflight` i `train --calibrated`.
+5. **WG-020** — lokalny daemon `windup-gate serve` (eliminacja zimnego startu modeli) i opis
+   hooka przed LLM.
+6. **WG-021** — opcjonalna lokalna telemetria (`data/private/logs.jsonl`) do zbierania realnych promptów.
+7. **WG-022 i WG-023** — integracja `anna-grep` (`mode="enrich"`) i uczciwy benchmark end-to-end
+   (dopiero po stabilizacji API `anna-grep`).
 
-Pierwszy użyteczny punkt kontrolny: inna osoba potrafi odtworzyć trening i raport,
-zobaczyć konkretne błędy, porównać reguły z modelem oraz wykonać rozpoznanie języka
-bez sieci po przygotowaniu środowiska. Raport musi pokazywać, kiedy system odstępuje
-od decyzji i ile zaakceptowanych decyzji jest błędnych.
+## 4. Niezmienniki projektu
 
-Cel jakościowy z pierwotnego planu — co najmniej 95% poprawnych zaakceptowanych
-intencji przy coverage co najmniej 30% — pozostaje hipotezą do sprawdzenia na
-reprezentatywnych danych. Nie jest obietnicą ani warunkiem, który wolno osiągnąć
-przez usuwanie trudnych przykładów. Rozpoznanie intencji i wykonanie zadania
-oceniamy osobno.
+Niezależnie od przejścia z v1 na v2 obowiązują stałe zasady:
 
-## 4. Etykiety, trasy i wyniki
+- `completed=True` **wyłącznie** dla `route == "local"` (zadanie realnie zakończone lokalnie).
+  `assist`, `enrich` i `fallback` zawsze mają `completed=False`.
+- Oryginalne żądanie użytkownika nigdy nie jest po cichu skracane ani nadpisywane.
+- Domyślne działanie jest w pełni lokalne, bez ukrytych zapytań sieciowych; ciężkie zależności
+  (PyTorch, embeddingi) są ładowane leniwie.
+- Model intencji i specjaliści wykonawczy mają osobne identyfikatory wersji i znaczenie score;
+  nie uśredniamy ich wyników.
+- `train` służy dopasowaniu, `validation` porównywaniu i doborowi progów, a `test` pozostaje
+  odłożony do zamrożonej oceny końcowej.
+- Dane syntetyczne i pokrycie testami nie są przedstawiane jako dowód skuteczności AI
+  na rzeczywistych wiadomościach.
 
-Nie mieszaj tych trzech poziomów:
-
-| Poziom | Wartości | Znaczenie |
-|---|---|---|
-| Intencja | `detect_language`, `translate`, `summarize`, `code_help`, `other` | Co użytkownik prawdopodobnie chce zrobić |
-| Trasa | `local`, `assist`, `fallback` | Co Gate faktycznie może zrobić z tym żądaniem |
-| Wynik wykonania | Obecnie `LanguagePrediction` albo `None` | Rezultat zakończonego zadania |
-
-`other` to etykieta obejmująca także zadania poza zakresem, złożone i zależne od historii.
-`fallback` to decyzja polityki. Niskie score dla `translate` również może skończyć się
-fallbackiem. Pełne zasady etykietowania są w [taksonomii](taxonomy.md).
-
-Poniższe scenariusze opisują kontrakt programu. Nie gwarantują, że obecny model demo
-poprawnie rozpozna każde podobne sformułowanie.
-
-### A. Lokalna identyfikacja języka
-
-Wejście: `Request("Jaki to język?", target_text="Nie mogę się zalogować.")`.
-Jeśli intencja zostanie zaakceptowana, adapter jest skonfigurowany, a detektor zwróci
-skalibrowany wynik bez niepewności: `route="local"`, `completed=True`,
-`handler="detect_language"`, `result.language` zawiera wykryty język.
-
-`prediction` opisuje decyzję modelu intencji; `result` opisuje wynik detektora języka.
-Ich score nie są jedną wspólną skalą i nie należy ich uśredniać.
-
-### B. Rozpoznana prośba o tłumaczenie
-
-Wejście: `Request("Przetłumacz proszę wiadomość na angielski")`.
-Jeśli model i polityka zaakceptują `translate`: `route="assist"`,
-`handler="translate"`, `completed=False`, `result=None`.
-Gate niczego jeszcze nie przetłumaczył. Rozpoznanie rodzaju zadania nie wymaga
-kompletnego materiału do jego późniejszego wykonania.
-
-### C. Odstąpienie od decyzji
-
-Wejście: `Request("Zrób to samo", requires_history=True)`.
-Gate zwraca `fallback` i `completed=False`, bo aplikacja jawnie wskazała potrzebę
-historii. To pole nie jest automatycznym detektorem zależności od rozmowy.
-
-Inne przyczyny fallbacku obejmują brak modelu, niską pewność, `other`, brak tekstu
-docelowego dla rozpoznania języka, niepewność detektora i przekroczenie limitu wejścia.
-Oryginalny `Request` pozostaje w decyzji. Nie skracamy go po cichu, by zmieścił się w modelu.
-
-## 5. Jakie elementy odpowiadają za co
+## 5. Odpowiedzialność modułów
 
 | Miejsce | Odpowiedzialność |
 |---|---|
 | `src/windup_gate/types.py` | Wspólny kontrakt żądania, predykcji i decyzji |
-| `data.py` | Odczyt JSONL, sprawdzanie podziałów, fingerprint danych |
-| `training.py` | Dopasowanie cech i regresji wyłącznie na `train`; nowy artefakt modelu |
-| `specialists/intent.py` | Wczytanie zaufanego modelu i predykcja intencji |
-| `specialists/language.py` | Leniwy adapter zewnętrznego lokalnego detektora |
-| `policy.py` | Jawne zasady przyjęcia lub odrzucenia predykcji |
-| `gate.py` | Połączenie kontroli wejścia, klasyfikacji, polityki i lokalnego wykonania |
-| `evaluation.py` | Ocena intencji na wskazanym podziale, bez wykonywania zadań |
-| `cli.py` | Argumenty użytkownika i prezentacja wyniku JSON |
-| `data/demo/`, `docs/dataset-card.md` | Dane startowe oraz ich pochodzenie i ograniczenia |
-| `reports/` | Wyniki konkretnych eksperymentów, nie deklaracje ogólnej jakości |
-
-Model uczy zależność między tekstem a etykietą. Polityka korzysta z jego wyniku,
-ale nie jest drugim modelem. Specjalista językowy wykonuje konkretne zadanie.
-Reguły z WG-007 mają być metodą porównawczą, bez automatycznej zmiany routingu.
-
-Nie tworzymy na zapas rozbudowanego systemu pluginów, rejestru setek specjalistów
-ani osobnego frameworka agentów. Nową abstrakcję dodajemy, gdy konkretne zadanie
-jej potrzebuje i istnieje sposób sprawdzenia jej zachowania.
+| `data.py` | Odczyt JSONL, walidacja podziałów bez przecieku grup, fingerprint danych |
+| `training.py` | Dopasowanie TF-IDF i regresji (surowej i skalibrowanej) wyłącznie na `train` |
+| `specialists/intent.py` | Wczytanie zaufanego modelu intencji i predykcja |
+| `specialists/language.py` | Leniwy adapter `windup-language-recog` |
+| `specialists/embeddings.py` | Opcjonalny klasyfikator embeddingowy (eksperyment WG-013) |
+| `policy.py` | Jawne zasady przyjęcia/odrzucenia predykcji i budżetowania |
+| `gate.py` | Połączenie walidacji wejścia, routingu, polityki i specjalistów |
+| `evaluation.py` | Ocena klasyfikacji, kalibracji i doboru progów (bez wykonywania zadań) |
+| `baselines.py`, `tools.py` | Deterministyczne reguły porównawcze oraz leksykalny selektor narzędzi |
+| `cli.py` | Interfejs wiersza poleceń i serializacja wyniku JSON |
+| `benchmarks/` | Lokalne pomiary latencji, pamięci i porównania metod |
+| `reports/` | Udokumentowane wyniki konkretnych eksperymentów z jawnymi ograniczeniami |
 
 ## 6. Dane i uczciwa ocena
 
-- `train` służy uczeniu słownika, cech i parametrów modelu.
-- `validation` służy porównywaniu wariantów i doborowi progów. Wielokrotne poprawianie
-  pod te same przykłady też może prowadzić do przeuczenia.
-- `test` służy końcowej ocenie zamrożonego wariantu. Nie przeglądamy jego treści,
-  żeby wymyślać reguły, przykłady treningowe ani poprawki modelu.
-- Parafrazy i przykłady z tej samej rodziny/szablonu mają wspólny `group_id`
-  i trafiają do jednego podziału. Podział robimy grupami, przed eksperymentami.
-- Dane syntetyczne oznaczamy jako syntetyczne. Nie nazywamy ich wiadomościami użytkownika
-  ani ręcznie zweryfikowanymi, jeżeli człowiek ich nie sprawdził.
-- Prywatne materiały pozostają w ignorowanym `data/private/`; nie kopiujemy ich
-  do publicznych przykładów lub raportów. Nowe dane dostają opis pochodzenia.
+- Parafrazy i warianty z tej samej rodziny mają wspólny `group_id` i trafiają do jednego podziału.
+- Zbiór `data/curated/` (250 przykładów) oraz `data/demo/` (100 przykładów) są syntetyczne
+  i nie zastępują prawdziwych wiadomości użytkownika.
+- Prywatne logi i zbiory pozostają w ignorowanym katalogu `data/private/`; nie kopiujemy ich
+  do publicznych katalogów ani raportów.
+- `coverage` w ewaluatorze oznacza udział predykcji przyjętych przez politykę, nie udział
+  zadań wykonanych lokalnie.
 
-Walidator sprawdza m.in. powtórzone ID, teksty po normalizacji i grupy pomiędzy
-podziałami. Nie wykryje wszystkich podobieństw znaczeniowych — grupowanie wymaga
-świadomego przeglądu.
+## 7. Czego nie robić przy okazji
 
-Aktualny raport demo: macro-F1 około 0,6976, zaakceptowane 2 z 20 predykcji,
-poprawna 1 z tych 2. To słaby wynik na bardzo małej syntetycznej próbie.
-Wysokie score wystąpiło również przy błędzie. Szczegóły w
-[raporcie walidacyjnym](../reports/demo-validation.md).
-
-`coverage` w obecnym evaluatorze oznacza udział predykcji intencji przyjętych przez
-politykę. Nie jest udziałem wykonanych lokalnie zadań. Model może trafnie rozpoznać
-`translate`, choć system nadal nie posiada tłumacza.
-Pokrycie kodu testami również nie mierzy skuteczności AI.
-
-## 7. Co odkładamy i czego teraz nie implementować
-
-| Pomysł | Warunek rozpoczęcia |
-|---|---|
-| Kalibracja score i dobór progów | Lepsze dane z WG-008, osobny protokół oceny WG-010 |
-| Selekcja narzędzi/instrukcji | Mały, opisany katalog i osobne etykiety; WG-012 |
-| Embeddingi / SetFit | Wspólne dane i pomiary bazowe; WG-013 |
-| Wiele języków polecenia, wiele intencji naraz | Nowa taksonomia i dane; WG-014 |
-| Podłączony LLM, HTTP, GUI, publikacja usługi | Osobne uzgodnione zadanie; poza obecnym zakresem |
-| Skracanie dowolnych promptów i historii | Osobny eksperyment z oceną utraty informacji; poza obecnym zakresem |
-| Nowy trening detektora języka | Osobne zadanie w jego repo; nie jest częścią integracji Gate |
-
-Samo istnienie pomysłu w backlogu nie oznacza zgody na wdrożenie wszystkich tych
-elementów przy okazji najbliższego zadania.
-
-## 8. Jak zacząć jako OpenCode
-
-Przeczytaj [instrukcję przejęcia](opencode-handoff.md), wybierz jedno wolne zadanie
-z tablicy i jego [kartę](tasks.md). Przed kodowaniem wpisz właściciela i zakres plików.
-WG-007 to sugerowane pierwsze zadanie programistyczne. WG-009 nadaje się do nauki
-obecnego modelu. WG-008 wymaga rzetelnego oznaczenia źródeł danych; brak prawdziwych
-wiadomości nie upoważnia do wymyślenia ich pochodzenia.
-
-Dokument [plan nauki i wdrożenia](../plans/windup-gate-plan.md) zachowuje szerszy
-kontekst edukacyjny. Przy rozbieżności aktualnego statusu korzystaj z tablicy,
-obecnego kodu i dokumentów zakresu, a nie z dawnych propozycji struktury plików.
+- Nie wdrażaj funkcji z kolejnych kart WG w ramach bieżącego zadania.
+- Nie nadpisuj istniejących wag modeli ani zamrożonych plików w `data/curated/` bez jawnej decyzji.
+- Nie uruchamiaj `evaluate --split test` przy rutynowych zmianach aplikacji.
+- Nie buduj kolejnego detektora języka i nie dodawaj wywołań zewnętrznych API LLM do Gate.

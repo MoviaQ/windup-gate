@@ -1,139 +1,106 @@
-# Przejęcie pracy w OpenCode
+# Przejęcie pracy w OpenCode / sesji agentowej
 
 ## Cel w jednym akapicie
 
-Budujemy edukacyjną warstwę małych lokalnych klasyfikatorów przed ewentualnym LLM.
-Obecny model rozpoznaje pięć intencji; polityka przyjmuje decyzję albo odstępuje.
-Jedynym zakończonym lokalnie zadaniem jest rozpoznanie języka przez istniejący model
-użytkownika. Pozostałe intencje jedynie wskazują dalszą ścieżkę. Nie implementuj
-przy okazji czatu, generowania odpowiedzi, wywołań LLM ani nowego detektora języka.
+Budujemy lokalny pre-router (pre-flight) przed dużym LLM: małe lokalne modele przejmują proste
+zadania w całości (`local`, `completed=True`, np. `windup-language-recog`) albo przygotowują
+ustandaryzowany kontekst dla dużego modelu (`enrich`, `completed=False`, np. przyszły `anna-grep`),
+a w razie braku pewności lub błędu bezpiecznie odstępują (`fallback`, `completed=False`).
+Gate nie wywołuje zewnętrznych API LLM ani nie wykonuje ukrytych zapytań sieciowych.
 
 ## Kolejność czytania
 
-1. [AGENTS.md](../AGENTS.md) — zasady pracy i sprawdzenia.
-2. [README.md](../README.md) — uruchomienie i obecne zachowanie.
-3. [Zakres projektu](project-scope.md) — cel, architektura, granice i przykłady.
-4. [KANBAN.md](../KANBAN.md) — aktualny status i właściciele.
-5. [Karta wybranego zadania](tasks.md) i kontrakt poniżej.
+1. [AGENTS.md](../AGENTS.md) — zasady pracy i komendy weryfikacji.
+2. [README.md](../README.md) — uruchomienie i bieżące zachowanie CLI.
+3. [Zakres projektu](project-scope.md) — cel, niezmienniki i stan po v1.
+4. [Plan przebudowy v2](../plans/v2-prerouter-architecture.md) — docelowa architektura pre-routera.
+5. [KANBAN.md](../KANBAN.md) — aktualny status i właściciele zadań.
+6. [Karta wybranego zadania](tasks.md) oraz kontrakt poniżej.
 
-Otwórz ten sam katalog projektu albo osobny checkout zsynchronizowany przez Git.
-Sprawdź status zmian, zanim zaczniesz. Zadanie nie jest przypisane do OpenCode,
-dopóki nie wpiszesz właściciela i nie przeniesiesz go do „W toku”. Nie przejmuj
-zadania zajętego w innej sesji. Karta zadania nie zastępuje rezerwacji w tablicy.
+Sprawdź `git status` i tablicę przed edycją. Zadanie przejmujesz dopiero po wpisaniu właściciela
+i przeniesieniu go do „W toku” w `KANBAN.md`. Nie nadpisuj cudzych zmian ani istniejących wag.
 
-## Od czego zacząć
+## Aktualna kolejka zadań v2
 
-| Zadanie | Rezultat | Przed kodowaniem przeczytaj |
+Wszystkie zadania v1 (WG-001–WG-013, WG-015) są ukończone; WG-014 jest wstrzymane w Backlog.
+Kolejne etapy przebudowy v2 opisują karty w [docs/tasks.md](tasks.md#faza-v2--przebudowa-na-pre-router-przed-llm):
+
+| Zadanie | Rezultat | Zależności |
 |---|---|---|
-| WG-007 — zalecane pierwsze zadanie | Porównanie słów kluczowych z modelem, bez zmiany routingu | [Karta WG-007](tasks.md#wg-007--baseline-regułowy), `evaluation.py`, taksonomia |
-| WG-008 — dane | Większy, opisany zbiór i lista przeglądu; realne dane nadal niedostępne | [Karta WG-008](tasks.md#wg-008--rozbudowa-danych-i-przegląd-etykiet), `data.py`, karta danych |
-| WG-009 — nauka | Materiał wyjaśniający obecny model na przykładach | [Karta WG-009](tasks.md#wg-009--jak-działa-nasz-klasyfikator), `training.py`, `specialists/intent.py` |
+| WG-016 | Porządki techniczne (`evaluation.py`, `conftest.py`, `pyright` dla testów, helpery `benchmarks/`, ochrona `data/curated/build.py`) | Brak |
+| WG-017 | Kontrakt v2 (`ContextItem`, `SpecialistOutcome`, `LocalSpecialist` w trybach `solve`/`enrich`), wymienny `Router`, rejestr specjalistów w `Gate`, osobne progi i budżet kontekstu w `Policy` | WG-016 |
+| WG-018 | Dynamiczna taksonomia bez sztywnej 5-tki `LABELS` w core | WG-017 |
+| WG-019 | Konfiguracja `gate.toml` oraz CLI `preflight` i `train --calibrated` | WG-017, WG-018 |
+| WG-020 | Lokalny daemon `windup-gate serve` (127.0.0.1 / Unix socket) i opis hooka przed LLM | WG-019 |
+| WG-021 | Opcjonalna lokalna telemetria (`data/private/logs.jsonl`) i eksport próbek | WG-019 |
 
-Weź jedno zadanie. WG-007 i WG-008 mają rozłączne główne pliki, ale aktualizacje
-tablicy nadal trzeba koordynować. Zmiany wspólnej ewaluacji, taksonomii, CLI lub
-typów sprawdź względem rezerwacji innych sesji. WG-010–014 są dalszymi etapami,
-nie częścią dorozumianego zakresu WG-007.
+Realizuj **jedno** zadanie na sesję/PR, zgodnie z jego zakresem plików i kryteriami odbioru.
 
 ## Przygotowanie i sprawdzenia
 
-Uruchamiaj komendy z katalogu Gate. Podstawowy wariant nie wymaga PyTorch:
+Uruchamiaj polecenia z katalogu repozytorium:
 
 ```bash
 uv sync --locked
+.venv/bin/python -m pytest -q --cov=windup_gate --cov-report=term-missing --cov-fail-under=80
+.venv/bin/ruff check src tests benchmarks
+.venv/bin/ruff format --check src tests benchmarks
+.venv/bin/pyright
+uv build
 ```
 
-Sprawdź, czy istnieje `models/intent.joblib`. Jeżeli tak, użyj go. Jeśli nie,
-możesz odtworzyć model komendą `.venv/bin/windup-gate train`.
-Nigdy nie nadpisuj istniejących wag. Nowy eksperyment zapisuj przez `--output`
-pod nową nazwą. Raport walidacji można odtworzyć przez:
-
-```bash
-.venv/bin/windup-gate evaluate --output reports/opencode-validation.json
-```
-
-Nie używaj końcowego testu do projektowania reguł ani strojenia. Testy kodu
-uruchamiaj poleceniami z AGENTS.md; obejmują kontrakty i błędy, nie dowód
-realnej jakości modelu. W odbiorze podaj wynik faktycznie wykonanych sprawdzeń.
-
-Detektor języka jest już zintegrowany w WG-006. Nie jest potrzebny do WG-007–009.
-Jeśli pracujesz nad jego integracją, użyj instrukcji
-[README](../README.md#istniejący-detektor-języka) i
-[raportu integracji](../reports/language-integration.md).
-Źródła detektora trafiają na `PYTHONPATH`, a `--language-model` wskazuje lokalne wagi.
-Opcjonalne zależności instaluje `uv sync --locked --extra language`.
-Zwykłe `uv sync` może je usunąć. Brak przygotowanego detektora oznacza pominięcie
-opcjonalnego testu rzeczywistych wag, a nie budowanie modelu zastępczego.
+Nie nadpisuj `models/intent.joblib` ani zamrożonych plików w `data/curated/`.
+Nie uruchamiaj końcowego `evaluate --split test` przy rutynowych zmianach aplikacji.
+Opcjonalny test rzeczywistych wag detektora języka uruchamiamy jawnie po przygotowaniu lokalnej
+kopii repo `windup-language-recog` (szczegóły w [README](../README.md#istniejący-detektor-języka)).
 
 ## Kontrakt istniejącego kodu
 
-To obecne API, nie lista planowanych nowych funkcji. W razie rozbieżności
-sprawdź implementację i zaktualizuj dokumentację w ramach uzgodnionego zakresu.
+Stan bieżący przed zmianami WG-017+ (każde zadanie modyfikujące interfejs powinno
+zaktualizować tę sekcję):
 
 - `Request(text, target_text=None, requires_history=False)`.
-- Specjalista implementuje `predict(text) -> Prediction`.
+- Specjalista intencji implementuje `predict(text) -> Prediction`.
 - `Prediction`: `label`, `score`, `margin`, `model_version`, `scores`, `has_features`, `score_kind`.
 - `Gate(intent, policy=None, *, language=None).analyze(request) -> Decision`.
 - `Decision`: `request`, `route`, `reason`, `handler`, `prediction`, `completed`, `result`, `error`.
 - `LanguagePrediction`: `language`, `best_language`, `confidence`, `margin`, `uncertain`,
   `calibrated`, `model_version`, `score_kind`.
-- `WindupLanguageSpecialist(model_path).predict(text) -> LanguagePrediction`; ładowanie
-  źródeł i wag jest leniwe, przy pierwszym potrzebnym wywołaniu.
-- `result` ma wartość inną niż `None` wyłącznie dla udanego lokalnego wykonania,
-  niezależnie od predykcji intencji. W JSON pole jest obecne także jako `null`.
+- `WindupLanguageSpecialist(model_path).predict(text) -> LanguagePrediction` (leniwe ładowanie).
 - `Policy(min_score=0.6, min_margin=0.15, max_chars=20000)`.
-- `train(directory, output, seed=42)` — wyłącznie trening; nie nadpisuje modelu.
-- `train_calibrated(directory, output, seed=42, folds=5)` — trening z kalibracją sigmoid
-  na grupowanych foldach `train`; zapisuje nowy artefakt, nie nadpisuje istniejącego.
-- `evaluate(directory, model_path, split="validation", ...)` — ocena intencji, nie całego zadania.
-  Raport zawiera dodatkowo `baselines.majority` (wynik najczęstszej klasy z `train`)
-  i `baselines.keyword` (deterministyczne reguły: accuracy, macro-F1, macierz pomyłek,
-  błędy z dopasowaniami, `non_other_coverage` i `non_other_accuracy`). Pola dotyczą
-  rozpoznania intencji, nie przyjęcia przez progi ani wykonania zadania.
-- `compare_calibration(directory, uncalibrated_model, calibrated_model, split="validation", ...)`
-  — porównuje Brier, log loss, ECE i wybór progów; przyjmuje wyłącznie `validation`.
-- Artefakt modelu ma `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany).
-  `metadata.score_kind` mówi, czy score jest niekalibrowany, czy skalibrowany sigmoidem.
-  Stare artefakty schema 1 nadal się wczytują.
+- `train(directory, output, seed=42)` oraz `train_calibrated(directory, output, seed=42, folds=5)` —
+  wyłącznie na `train`, bez nadpisywania istniejących plików.
+- `evaluate(directory, model_path, split="validation", ...)` — ocena intencji z sekcją `baselines`
+  (`majority`, `keyword`).
+- `compare_calibration(directory, uncalibrated_model, calibrated_model, split="validation", ...)` —
+  porównanie kalibracji i dobór progów wyłącznie na `validation`.
+- Artefakty modeli mają `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany); stare artefakty
+  schema 1 nadal się wczytują.
 
-Rozszerzenia kontraktu udokumentuj tutaj. Nie zmieniaj znaczenia istniejącego `completed`.
-W trakcie wspólnej pracy uzgodnij zmiany interfejsu z właścicielem zależnego zadania.
+Niezmienniki do zachowania przy każdej zmianie:
 
-Zachowaj następujące własności:
+- `assist` / `enrich` i `fallback` zawsze mają `completed=False`.
+- Oryginalne żądanie pozostaje bez cichego skracania.
+- Do detektora języka trafia `target_text`; `und` i brak kalibracji pozostają fallbackiem.
+- Ciężkie zależności (PyTorch, embeddingi) są ładowane leniwie, bez ukrytej sieci.
 
-- `assist` i `fallback` zawsze mają `completed=False`; wskazanie wykonawcy nie jest wykonaniem.
-- Zachowujemy oryginalne żądanie. Przekroczenie limitu daje jawne odstąpienie,
-  nie klasyfikację po cichym obcięciu.
-- Do detektora trafia `target_text`, nie całe polecenie. `und`/niepewność upstream
-  muszą pozostać odstąpieniem; nie zastępuj ich `best_language`.
-- Ładowanie adaptera językowego jest leniwe. Podstawowe testy i routing intencji
-  nie wymagają jego wag, PyTorch ani sieci.
-- Model intencji i detektor języka mają osobne identyfikatory i znaczenie score.
-- `evaluate()` ocenia intencje. Jego coverage nie jest udziałem wykonanych zadań.
+## Przykładowe polecenie startowe (v2)
 
-## Przykładowe polecenie dla OpenCode
-
-Poniższy tekst można wkleić do nowej sesji otwartej w katalogu projektu:
+Poniższy szablon można wkleić do nowej sesji i podmienić numer karty (np. `WG-017`):
 
 ```text
-Pracujesz w projekcie WindUp Gate: edukacyjnej warstwie małych lokalnych
-klasyfikatorów przed ewentualnym LLM. Przeczytaj AGENTS.md, README.md,
-docs/project-scope.md, KANBAN.md, docs/opencode-handoff.md oraz kartę WG-007
-w docs/tasks.md. Sprawdź git status i aktywne rezerwacje.
+Pracujesz w projekcie WindUp Gate (przebudowa v2 — lokalny pre-router przed LLM).
+Przeczytaj AGENTS.md, README.md, docs/project-scope.md, plans/v2-prerouter-architecture.md,
+KANBAN.md, docs/opencode-handoff.md oraz kartę <WG-XXX> w docs/tasks.md.
+Sprawdź git status i aktywne rezerwacje w KANBAN.md.
 
-Jeśli WG-007 jest wolne, przejmij je jako OpenCode w KANBAN.md przed kodowaniem.
-Jeżeli jest zajęte, zgłoś ten fakt i nie zmieniaj plików jego właściciela.
-Wykonaj wyłącznie WG-007: deterministyczny baseline słów kluczowych, testy
-i porównanie z modelem na walidacji. Zakres: baselines.py, evaluation.py,
-testy baseline/raportu i nowy raport. Szczegóły oraz kryteria odbioru są w karcie.
+Jeśli <WG-XXX> jest wolne i jego zależności są ukończone, przejmij je w KANBAN.md
+przed edycją kodu. Wykonaj wyłącznie zakres opisany w karcie <WG-XXX> — nie wdrażaj
+funkcji z kolejnych kart. Nie nadpisuj istniejących wag modeli ani zamrożonych danych.
+Nie używaj końcowego podziału test do strojenia ani rutynowych sprawdzeń.
 
-Nie zmieniaj Gate, Policy, etykiet ani danych demo. Nie buduj nowego detektora
-języka: istniejący model użytkownika jest już podłączony. Nie dodawaj LLM,
-sieci przy predykcji ani wykonywania tłumaczeń. Nie nadpisuj istniejących wag.
-Nie przeglądaj końcowego testu do projektowania reguł i nie oceniaj go podczas
-tego zadania. Zachowaj cudze zmiany i zgodność istniejącego API/JSON.
-
-Dodaj testy zachowania i błędów, uruchom sprawdzenia z AGENTS.md.
-Zapisz porównanie i ograniczenia syntetycznych danych. Na koniec zaktualizuj
-tablicę: rezultat, rzeczywiste wyniki sprawdzeń, link do raportu i ograniczenia.
-Nie twierdź, że klasyfikacja intencji oznacza zakończenie zadania.
+Dodaj testy nowych zachowań i ścieżek błędów, zaktualizuj sekcję kontraktu w
+docs/opencode-handoff.md, jeśli zmieniło się API, i uruchom sprawdzenia z AGENTS.md
+(pytest z pokryciem >= 80%, ruff check/format, pyright, uv build). Na końcu wpisz
+dowód weryfikacji oraz ograniczenia w KANBAN.md.
 ```
