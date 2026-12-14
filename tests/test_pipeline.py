@@ -7,14 +7,20 @@ import joblib
 import pytest
 
 from windup_gate.baselines import RuleResult
-from windup_gate.cli import main
+from windup_gate.cli import format_context_block, main
 from windup_gate.data import load_splits, split_labels
 from windup_gate.evaluation import compare_calibration, evaluate
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.training import train, train_calibrated
-from windup_gate.types import EMBEDDING_ARTIFACT_KIND, TFIDF_ARTIFACT_KIND, Request
+from windup_gate.types import (
+    EMBEDDING_ARTIFACT_KIND,
+    TFIDF_ARTIFACT_KIND,
+    ContextItem,
+    Decision,
+    Request,
+)
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -317,3 +323,121 @@ def test_evaluate_rejects_model_from_different_train_split(artifact, write_split
     other_dir = write_splits()
     with pytest.raises(ValueError, match="train split"):
         evaluate(other_dir, artifact, split="validation")
+
+
+def test_cli_train_calibrated_and_rejects_folds_without_calibrated(tmp_path, capsys):
+    output_path = tmp_path / "calibrated.joblib"
+    assert (
+        main(
+            [
+                "train",
+                "--data",
+                str(DATA),
+                "--output",
+                str(output_path),
+                "--calibrated",
+                "--folds",
+                "5",
+            ]
+        )
+        == 0
+    )
+    meta = json.loads(capsys.readouterr().out)
+    assert meta["score_kind"] == "sigmoid_calibrated_probability"
+    assert meta["calibration"]["n_splits"] == 5
+
+    assert (
+        main(["train", "--data", str(DATA), "--output", str(tmp_path / "x.joblib"), "--folds", "3"])
+        == 2
+    )
+    assert "--calibrated" in capsys.readouterr().err
+
+
+def test_cli_preflight_with_config_workspace_and_context_formatting(
+    artifact, tmp_path, capsys, monkeypatch
+):
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text(
+        f"""
+[router]
+model = "{artifact.as_posix()}"
+
+[policy]
+min_score = 0.4
+min_margin = 0.05
+""".strip(),
+        encoding="utf-8",
+    )
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+
+    assert (
+        main(
+            [
+                "preflight",
+                "Przetłumacz wiadomość na angielski",
+                "--workspace",
+                str(workspace),
+                "--config",
+                str(cfg),
+                "--include-context-block",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["request"]["workspace"] == str(workspace)
+    assert payload["prediction"]["label"] == "translate"
+    assert payload["context_block"] is None
+
+    assert (
+        main(
+            [
+                "preflight",
+                "Przetłumacz wiadomość na angielski",
+                "--config",
+                str(cfg),
+                "--min-score",
+                "0.2",
+                "--min-margin",
+                "0.01",
+            ]
+        )
+        == 0
+    )
+    overridden = json.loads(capsys.readouterr().out)
+    assert overridden["route"] == "assist"
+
+    enrich_decision = Decision(
+        request=Request("Znajdź błąd", workspace=workspace),
+        route="enrich",
+        reason="context_ready",
+        handler="anna_grep",
+        completed=False,
+        context=(
+            ContextItem(
+                kind="file_slice",
+                source="anna-grep",
+                path="src/app.py",
+                start_line=10,
+                end_line=12,
+                content="def broken(): pass",
+                score=0.92,
+            ),
+        ),
+    )
+    block = format_context_block(enrich_decision)
+    assert "[windup-gate context]" in block
+    assert "src/app.py:10-12" in block
+    assert "def broken(): pass" in block
+
+    monkeypatch.setattr("windup_gate.cli._run_gate_command", lambda config, req: enrich_decision)
+    assert main(["preflight", "Znajdź błąd", "--format", "context"]) == 0
+    assert "src/app.py:10-12" in capsys.readouterr().out
+
+    assert main(["preflight", "Znajdź błąd", "--include-context-block"]) == 0
+    enriched_json = json.loads(capsys.readouterr().out)
+    assert "src/app.py:10-12" in enriched_json["context_block"]
+
+    assert main(["preflight", "test", "--config", str(tmp_path / "missing.toml")]) == 2
+    assert "error:" in capsys.readouterr().err

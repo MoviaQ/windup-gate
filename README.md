@@ -1,18 +1,19 @@
 # WindUp Gate
 
-Hobbystyczny projekt: małe lokalne klasyfikatory przejmujące rutynowe decyzje przed LLM.
+Hobbystyczny projekt: mały, lokalny pre-router (pre-flight) przed dużym LLM.
 
-Pierwsza wersja działa: TF-IDF + regresja logistyczna rozpoznaje pięć intencji i zwraca
-decyzję `assist` lub `fallback`. Opcjonalny adapter istniejącego
-[Wind-Up Language Recognition](https://github.com/MoviaQ/windup-language-recog)
-potrafi też zakończyć rozpoznawanie języka lokalnie: `local`, `completed=true`.
-Gate nie generuje odpowiedzi i nie wywołuje zewnętrznych API.
+Klasyfikator intencji (TF-IDF + regresja logistyczna, opcjonalnie skalibrowana sigmoidem)
+kieruje żądania do zarejestrowanych lokalnych specjalistów w trybie `solve` (`local`,
+`completed=true`, np. opcjonalny adapter
+[Wind-Up Language Recognition](https://github.com/MoviaQ/windup-language-recog)),
+`enrich` (`enrich`, `completed=false` — przygotowanie kontekstu dla dużego LLM), `assist`
+albo `fallback`. Gate nie generuje odpowiedzi i nie wywołuje zewnętrznych API.
 
 Zacznij od [zakresu projektu](docs/project-scope.md): wyjaśnia cel, obecny stan,
-przepływ decyzji i granice pierwszej wersji. Następnie zobacz
+przepływ decyzji i granice systemu. Architektura v2 jest w
+[planie pre-routera v2](plans/v2-prerouter-architecture.md). Następnie zobacz
 [tablicę zadań](KANBAN.md) i [szczegółowe karty zadań](docs/tasks.md).
-[Instrukcja dla OpenCode](docs/opencode-handoff.md) zawiera kontrakt API i gotowe
-polecenie do nowej sesji. Szerszy kontekst nauki jest w [planie](plans/windup-gate-plan.md).
+[Instrukcja przejęcia](docs/opencode-handoff.md) zawiera aktualny kontrakt API.
 Jeśli chcesz zobaczyć, jak model liczy wynik na konkretnym poleceniu, przeczytaj
 [notatnik o klasyfikatorze](docs/learning-notes.md).
 
@@ -22,23 +23,53 @@ Potrzebne: Python 3.11+ i `uv`. Uruchamiaj polecenia w katalogu projektu.
 
 ```bash
 uv sync --locked
-.venv/bin/windup-gate train
-.venv/bin/windup-gate analyze 'Przetłumacz proszę wiadomość na angielski'
-.venv/bin/windup-gate analyze 'qxzvjk 987654321'
+# Trening skalibrowanego modelu na rozszerzonym zbiorze syntetycznym curated (250 przykładów)
+.venv/bin/windup-gate train --data data/curated --output models/intent-curated-cal.joblib --calibrated --folds 5
+# Pre-flight z plikiem konfiguracyjnym gate.toml lub flagami CLI
+.venv/bin/windup-gate preflight 'Przetłumacz proszę wiadomość na angielski' \
+  --model models/intent-curated-cal.joblib
+.venv/bin/windup-gate preflight 'qxzvjk 987654321' \
+  --model models/intent-curated-cal.joblib
 ```
 
 Instalacja wymaga pobrania zależności. Trening i predykcja na dołączonych danych są lokalne
 i nie wymagają sieci ani GPU. `uv.lock` zapisuje wersje zależności.
 
-W tym checkoutcie model został już wytrenowany jako `models/intent.joblib`.
-Jeżeli plik istnieje, pomiń trening albo podaj nową ścieżkę:
+W tym checkoutcie dostępny jest również wcześniejszy model demonstracyjny `models/intent.joblib`
+(z `data/demo`, 100 przykładów). Trening nigdy nie nadpisuje istniejącego pliku — dla nowych
+eksperymentów zawsze podawaj nową ścieżkę przez `--output`.
 
-```bash
-.venv/bin/windup-gate train --output models/intent-v2.joblib
+### Konfiguracja `gate.toml` i `preflight`
+
+Zamiast powtarzać progi i ścieżki modeli w flagach CLI, możesz zapisać je w lokalnym pliku
+`gate.toml` (czytanym wbudowanym `tomllib`, bez nowych zależności):
+
+```toml
+[router]
+model = "models/intent-curated-cal.joblib"
+
+[policy]
+min_score = 0.6
+min_margin = 0.15
+enrich_min_score = 0.4
+enrich_min_margin = 0.08
+max_context_chars = 12000
+max_context_items = 10
+
+[specialists.detect_language]
+enabled = true
+kind = "windup_language"
+model = "../language-recognition/public/windup-language-recog/model.pt"
 ```
 
-Trening nie nadpisuje istniejącego modelu. Wagi są ignorowane przez Git i można je
-odtworzyć z danych. Brak modelu przy `analyze` zwraca jawny fallback oraz komunikat na stderr.
+```bash
+.venv/bin/windup-gate preflight 'Znajdź błąd w tym kodzie' --workspace . --config gate.toml
+.venv/bin/windup-gate preflight 'Znajdź błąd w tym kodzie' --workspace . --config gate.toml --format context
+```
+
+Ścieżki względne w `gate.toml` są rozwiązywane względem katalogu pliku konfiguracyjnego.
+Komenda `analyze` pozostaje dostępna dla kompatybilności z v1. Brak modelu zwraca jawny fallback
+oraz komunikat na stderr.
 
 ## Co oznacza wynik
 
@@ -46,11 +77,11 @@ odtworzyć z danych. Brak modelu przy `analyze` zwraca jawny fallback oraz komun
   `detect_language` lub `other`).
 - `score`: niekalibrowana estymata prawdopodobieństwa, a nie gwarancja poprawności.
 - `margin`: różnica wyniku pierwszej i drugiej klasy.
-- `route: assist`: sugerowana ścieżka; zadanie nadal musi wykonać inny komponent.
-- `route: fallback`: Gate odstępuje od kierowania zadania; `reason` wyjaśnia przyczynę.
-- `route: local`: istniejący detektor wykonał rozpoznawanie języka; `result` zawiera wynik.
-- `completed`: `true` wyłącznie dla poprawnie zakończonego lokalnego zadania;
-  `assist` i `fallback` mają zawsze `false` oraz `result: null`.
+- `route: local`: specjalista `mode="solve"` wykonał zadanie lokalnie; `result` zawiera wynik.
+- `route: enrich`: specjalista `mode="enrich"` przygotował kontekst dla dużego LLM (`context`, `completed=false`).
+- `route: assist`: intencja przyjęta przez politykę bez zarejestrowanego lokalnego specjalisty (`completed=false`).
+- `route: fallback`: Gate odstępuje od kierowania zadania; `reason` wyjaśnia przyczynę (`completed=false`).
+- `completed`: `true` wyłącznie dla `route == "local"`; `enrich`, `assist` i `fallback` mają zawsze `false` oraz `result: null`.
 - `request`: oryginalne żądanie, zachowane bez skracania.
 
 Domyślne progi wynoszą `min_score=0.6`, `min_margin=0.15`. Są demonstracyjne,
@@ -146,9 +177,9 @@ from windup_gate import Gate, Request
 from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.specialists.language import WindupLanguageSpecialist
 
-intent = IntentClassifier.load(Path("models/intent.joblib"))
+intent = IntentClassifier.load(Path("models/intent-curated-cal.joblib"))
 language = WindupLanguageSpecialist(Path("../windup-language-recog/model.pt"))
-gate = Gate(intent, language=language)  # katalog repo detektora musi być na PYTHONPATH
+gate = Gate(intent, specialists={"detect_language": language})
 decision = gate.analyze(Request("Jaki to język?", target_text="Nie mogę się zalogować."))
 print(decision.route, decision.reason)
 ```

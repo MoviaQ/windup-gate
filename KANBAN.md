@@ -26,7 +26,6 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Trudność | Zależności | Zakres główny |
 |---|---|---|---|---|
-| WG-019 | [Konfiguracja `gate.toml` i modernizacja CLI (`preflight`)](docs/tasks.md#wg-019--konfiguracja-gatetoml-i-modernizacja-cli-preflight) | 🟡 Średnie | WG-017, WG-018 | nowy `config.py`, `cli.py` (`preflight`, `train --calibrated`, ogólne błędy), `README.md` |
 | WG-020 | [Lokalny daemon (`windup-gate serve`) i hook przed LLM](docs/tasks.md#wg-020--lokalny-daemon-windup-gate-serve-i-hook-przed-llm) | 🔴 Trudne | WG-019 | nowy `server.py` (localhost/socket), klient w `cli.py`, `docs/integration-hooks.md` |
 | WG-021 | [Lokalna telemetria i pętla prawdziwych danych](docs/tasks.md#wg-021--lokalna-telemetria-i-pętla-prawdziwych-danych) | 🟢 Łatwe | WG-019 | nowy `telemetry.py` (`data/private/logs.jsonl`), redakcja i eksport próbek do etykietowania |
 
@@ -40,7 +39,9 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-019 | Konfiguracja `gate.toml` i modernizacja CLI (`preflight`) | Antigravity | Dodano `config.py` (wbudowane `tomllib`, zero nowych zależności, ścieżki względne względem `gate.toml`, ścisła walidacja sekcji/kluczy, `build_gate()`), rozszerzono `cli.py` o `train --calibrated --folds`, `preflight <prompt> [--workspace] [--config] [--include-context-block] [--format json|context]` oraz ogólny komunikat błędu z nazwą handlera zamiast zahardkodowanego prefiksu języka. Zaktualizowano `README.md` (przykłady na `data/curated` + `--calibrated` + `gate.toml` + `preflight`) i `docs/opencode-handoff.md`. Sprawdzenia: 204 passed, 1 skipped (pokrycie 93,72%), `ruff`, `pyright`, `uv build` OK. |
 
 ## Gotowe
 
