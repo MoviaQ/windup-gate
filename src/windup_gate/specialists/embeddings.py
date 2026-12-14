@@ -15,7 +15,8 @@ import numpy as np
 import sklearn
 from sklearn.linear_model import LogisticRegression
 
-from windup_gate.data import fingerprint, normalized_text, parse_declared_labels
+from windup_gate.data import fingerprint, parse_declared_labels
+from windup_gate.text import normalized_text
 from windup_gate.types import EMBEDDING_ARTIFACT_KIND, Prediction
 
 Encoder = Callable[[list[str]], np.ndarray]
