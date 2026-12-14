@@ -26,7 +26,6 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Trudność | Zależności | Zakres główny |
 |---|---|---|---|---|
-| WG-018 | [Dynamiczna taksonomia (odpięcie od stałej LABELS)](docs/tasks.md#wg-018--dynamiczna-taksonomia-odpięcie-od-stałej-labels) | 🟡 Średnie+ | WG-017 | `data.py`, `training.py`, `specialists/intent.py`, `policy.py`, `evaluation.py`, poprawa granic słów w `baselines.py`/`tools.py` |
 | WG-019 | [Konfiguracja `gate.toml` i modernizacja CLI (`preflight`)](docs/tasks.md#wg-019--konfiguracja-gatetoml-i-modernizacja-cli-preflight) | 🟡 Średnie | WG-017, WG-018 | nowy `config.py`, `cli.py` (`preflight`, `train --calibrated`, ogólne błędy), `README.md` |
 | WG-020 | [Lokalny daemon (`windup-gate serve`) i hook przed LLM](docs/tasks.md#wg-020--lokalny-daemon-windup-gate-serve-i-hook-przed-llm) | 🔴 Trudne | WG-019 | nowy `server.py` (localhost/socket), klient w `cli.py`, `docs/integration-hooks.md` |
 | WG-021 | [Lokalna telemetria i pętla prawdziwych danych](docs/tasks.md#wg-021--lokalna-telemetria-i-pętla-prawdziwych-danych) | 🟢 Łatwe | WG-019 | nowy `telemetry.py` (`data/private/logs.jsonl`), redakcja i eksport próbek do etykietowania |
@@ -41,7 +40,9 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-018 | Dynamiczna taksonomia (odpięcie od stałej LABELS) | Antigravity | Usunięto twardą zależność od `LABELS` w `data.py`, `training.py`, `specialists/intent.py`, `specialists/embeddings.py`, `policy.py`, `evaluation.py` i `baselines.py`. `load_splits()` wylicza klasy z `train` (z opcjonalnym `allowed_labels`), artefakty zapisują `artifact_kind` (`tfidf_intent` / `embedding_intent`) i `labels` przy pełnej kompatybilności ze starymi artefaktami schema 1/2. `Policy` przyjmuje `fallback_label` i `allowed_labels`. `evaluate()` uruchamia baseline regułowy warunkowo; `select_policy_thresholds()` używa 2D suffix-sum z ograniczoną siatką `max_grid` (przetestowane na 2000 predykcjach). Poprawiono granice słów w `baselines.py` (`keyword-rules-v3`) i `tools.py` (+ negacja) oraz odpięto testy od stałych `5`/`60`. Sprawdzenia: 176 passed, 1 skipped (93,43% pokrycia), `ruff`, `pyright`, `uv build` OK. |
 
 ## Gotowe
 

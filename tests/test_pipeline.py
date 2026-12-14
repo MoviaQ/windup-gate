@@ -6,12 +6,16 @@ from pathlib import Path
 import joblib
 import pytest
 
+from windup_gate.baselines import RuleResult
 from windup_gate.cli import main
-from windup_gate.data import load_splits
-from windup_gate.evaluation import evaluate
+from windup_gate.data import load_splits, split_labels
+from windup_gate.evaluation import compare_calibration, evaluate
+from windup_gate.gate import Gate
+from windup_gate.policy import Policy
+from windup_gate.specialists.embeddings import EMBEDDING_ARTIFACT_KIND
 from windup_gate.specialists.intent import IntentClassifier, ModelError
-from windup_gate.training import train
-from windup_gate.types import LABELS
+from windup_gate.training import TFIDF_ARTIFACT_KIND, train, train_calibrated
+from windup_gate.types import Request
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -44,7 +48,7 @@ def test_evaluation_reports_counts_and_no_false_certainty(artifact):
     assert report["count"] == len(load_splits(DATA)["validation"])
     assert 0 <= report["macro_f1"] <= 1
     assert 0 <= report["coverage"] <= 1
-    assert len(report["confusion_matrix"]) == 5
+    assert len(report["confusion_matrix"]) == len(report["labels"])
     assert "majority_accuracy" in report
     assert "synthetic" in report["data_sources"][0]
 
@@ -62,7 +66,7 @@ def test_evaluation_includes_keyword_baseline(artifact):
     assert keyword["count"] == report["count"]
     assert 0 <= keyword["accuracy"] <= 1
     assert 0 <= keyword["macro_f1"] <= 1
-    assert len(keyword["confusion_matrix"]) == len(LABELS)
+    assert len(keyword["confusion_matrix"]) == len(report["labels"])
     assert keyword["classification_report"]["macro avg"]
     assert keyword["non_other_count"] >= 0
     assert 0 <= keyword["non_other_coverage"] <= 1
@@ -165,7 +169,7 @@ def test_cli_json_and_errors_in_process(artifact, tmp_path, capsys):
 
 def test_cli_train_metadata_in_process(tmp_path, capsys):
     assert main(["train", "--data", str(DATA), "--output", str(tmp_path / "intent.joblib")]) == 0
-    assert json.loads(capsys.readouterr().out)["train_count"] == 60
+    assert json.loads(capsys.readouterr().out)["train_count"] == len(load_splits(DATA)["train"])
 
 
 def test_training_never_overwrites_an_existing_artifact(artifact):
@@ -222,3 +226,89 @@ def test_training_features_do_not_include_held_out_tokens(tmp_path, write_splits
     assert "uniquetrainword" in vocabulary
     assert "uniquevalidationword" not in vocabulary
     assert "uniquetestword" not in vocabulary
+
+
+def test_custom_taxonomy_end_to_end_train_calibrate_gate_and_evaluate(tmp_path):
+    custom_labels = ("detect_language", "code_search", "other")
+    data_dir = tmp_path / "custom_data"
+    data_dir.mkdir()
+    templates = {
+        "detect_language": "jaki język tekst rozpoznaj fragment",
+        "code_search": "znajdź plik funkcja grep repozytorium",
+        "other": "jaka pogoda przepis ciasto urlop",
+    }
+    for split, groups_per_label in (("train", 4), ("validation", 2), ("test", 2)):
+        rows = []
+        for label in custom_labels:
+            for idx in range(groups_per_label):
+                rows.append(
+                    json.dumps(
+                        {
+                            "id": f"{split}-{label}-{idx}",
+                            "text": f"{templates[label]} {split} wariant {idx}",
+                            "label": label,
+                            "group_id": f"{split}-{label}-g{idx}",
+                            "source": "custom-test-fixture",
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+        (data_dir / f"{split}.jsonl").write_text("\n".join(rows), encoding="utf-8")
+
+    splits = load_splits(data_dir)
+    assert split_labels(splits) == tuple(sorted(custom_labels))
+
+    raw_model_path = tmp_path / "custom.joblib"
+    cal_model_path = tmp_path / "custom-cal.joblib"
+    raw_meta = train(data_dir, raw_model_path)
+    cal_meta = train_calibrated(data_dir, cal_model_path, folds=3)
+    assert raw_meta["artifact_kind"] == TFIDF_ARTIFACT_KIND
+    assert raw_meta["labels"] == sorted(custom_labels)
+    assert cal_meta["labels"] == sorted(custom_labels)
+
+    model = IntentClassifier.load(raw_model_path)
+    assert model.labels == tuple(sorted(custom_labels))
+    decision = Gate(model, Policy(min_score=0.4, min_margin=0.05)).analyze(
+        Request("znajdź plik funkcja grep")
+    )
+    assert decision.route == "assist"
+    assert decision.handler == "code_search"
+
+    report = evaluate(data_dir, raw_model_path, split="validation")
+    assert report["labels"] == sorted(custom_labels)
+    assert len(report["confusion_matrix"]) == 3
+    assert report["baselines"]["keyword"] is None
+
+    custom_report = evaluate(
+        data_dir,
+        raw_model_path,
+        split="validation",
+        keyword_classifier=lambda text: RuleResult(
+            label="code_search" if "grep" in text else "other",
+            matches=(),
+            reason="custom",
+            rules_version="custom-v1",
+        ),
+    )
+    assert custom_report["baselines"]["keyword"]["rules_version"] == "custom-v1"
+
+    comparison = compare_calibration(data_dir, raw_model_path, cal_model_path)
+    assert comparison["labels"] == sorted(custom_labels)
+
+
+def test_legacy_artifact_without_labels_or_artifact_kind_still_loads(artifact):
+    payload = joblib.load(artifact)
+    payload["metadata"].pop("labels", None)
+    payload["metadata"].pop("artifact_kind", None)
+    joblib.dump(payload, artifact)
+    model = IntentClassifier.load(artifact)
+    assert len(model.labels) == 5
+    assert model.metadata["labels"] == list(model.labels)
+
+
+def test_intent_loader_rejects_wrong_artifact_kind(artifact):
+    payload = joblib.load(artifact)
+    payload["metadata"]["artifact_kind"] = EMBEDDING_ARTIFACT_KIND
+    joblib.dump(payload, artifact)
+    with pytest.raises(ModelError, match="artifact_kind"):
+        IntentClassifier.load(artifact)

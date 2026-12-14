@@ -5,7 +5,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-LABELS = ("code_help", "detect_language", "other", "summarize", "translate")
+DEFAULT_FALLBACK_LABEL = "other"
+LEGACY_V1_LABELS = ("code_help", "detect_language", "other", "summarize", "translate")
+LABELS = LEGACY_V1_LABELS
 
 Route = Literal["local", "enrich", "assist", "fallback"]
 SpecialistMode = Literal["solve", "enrich"]

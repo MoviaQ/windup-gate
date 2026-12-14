@@ -90,6 +90,12 @@ def test_selector_abstains_when_nothing_matches():
     assert result.request == "Jaka jest pogoda w weekend?"
 
 
+def test_selector_avoids_short_prefix_false_positives_and_respects_negation():
+    selector = ToolSelector(load_catalog(CATALOG), threshold=1.0)
+    assert selector.select("Sprawdź testament dziadka").abstained
+    assert selector.select("Nie tłumacz tego maila").abstained
+
+
 def test_selector_is_deterministic_and_limits_candidates():
     selector = ToolSelector(load_catalog(CATALOG), threshold=0.5, max_candidates=2)
     first = selector.select("Przetłumacz i streść raport oraz wyślij go mailem")

@@ -153,7 +153,6 @@ def test_missing_router_is_explicit_fallback():
         ("translate", 0.3, 0.2, True, "low_confidence"),
         ("translate", 0.9, 0.01, True, "ambiguous_intent"),
         ("translate", 0.9, 0.8, False, "no_known_features"),
-        ("made_up", 0.99, 0.98, True, "unsupported_intent"),
     ],
 )
 def test_policy_abstains(label, score, margin, features, reason):
@@ -161,6 +160,24 @@ def test_policy_abstains(label, score, margin, features, reason):
     assert decision.route == "fallback"
     assert decision.reason == reason
     assert decision.prediction is not None
+
+
+def test_policy_supports_custom_taxonomy_and_optional_allowlist():
+    custom_policy = Policy(
+        fallback_label="abstain",
+        allowed_labels=frozenset({"code_search", "detect_language", "abstain"}),
+    )
+    accepted = Gate(StubRouter("code_search", 0.9, 0.5), custom_policy).analyze(Request("find"))
+    assert accepted.route == "assist"
+    assert accepted.handler == "code_search"
+
+    rejected = Gate(StubRouter("abstain", 0.99, 0.98), custom_policy).analyze(Request("find"))
+    assert rejected.route == "fallback"
+    assert rejected.reason == "unsupported_intent"
+
+    unknown = Gate(StubRouter("made_up", 0.99, 0.98), custom_policy).analyze(Request("find"))
+    assert unknown.route == "fallback"
+    assert unknown.reason == "unsupported_intent"
 
 
 def test_unregistered_handler_routes_to_assist_not_local():
@@ -188,6 +205,9 @@ def test_unregistered_handler_routes_to_assist_not_local():
         {"max_chars": True},
         {"max_context_chars": 0},
         {"max_context_items": 0},
+        {"fallback_label": "   "},
+        {"allowed_labels": frozenset()},
+        {"allowed_labels": frozenset({""})},
     ],
 )
 def test_rejects_invalid_policy_configuration(kwargs):

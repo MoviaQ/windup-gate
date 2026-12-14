@@ -185,6 +185,27 @@ def test_threshold_selection_rejects_out_of_range_scores():
         select_policy_thresholds([prediction("translate", 1.2, 0.5)], ["translate"])
 
 
+def test_threshold_selection_scales_to_thousands_with_bounded_grid():
+    count = 2_000
+    predictions = [
+        prediction(
+            "translate",
+            score=0.5 + 0.5 * (idx / count),
+            margin=0.1 + 0.8 * (idx / count),
+        )
+        for idx in range(count)
+    ]
+    truth = ["translate" if idx >= 200 else "summarize" for idx in range(count)]
+    selection = select_policy_thresholds(
+        predictions, truth, target_accuracy=0.95, target_coverage=0.5, max_grid=50
+    )
+    assert selection["accuracy_target_met"] is True
+    assert selection["goal_met"] is True
+    assert selection["selected"]["accepted_accuracy"] >= 0.95
+    assert selection["selected"]["coverage"] >= 0.5
+    assert selection["curve"]
+
+
 def test_threshold_selection_keeps_close_scores_apart():
     truth = ["translate", "translate"]
     predictions = [

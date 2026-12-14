@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from windup_gate.baselines import NEGATION_MARKERS, previous_token
 from windup_gate.data import normalized_text
 
 
@@ -139,8 +140,22 @@ def validate_query_separation(*query_sets: tuple[str, Sequence[ToolQuery]]) -> N
             seen.setdefault(key, (split, query.id))
 
 
-def _keyword_matches(text: str, keyword: str) -> bool:
-    return re.search(rf"(?<!\w){re.escape(normalized_text(keyword))}\w*", text) is not None
+def _compile_keyword(keyword: str) -> re.Pattern[str] | None:
+    normalized = normalized_text(keyword)
+    if not normalized:
+        return None
+    last_token = normalized.rsplit(maxsplit=1)[-1]
+    suffix = r"\w{0,2}" if len(last_token) <= 4 else r"\w*"
+    return re.compile(rf"(?<!\w){re.escape(normalized)}{suffix}(?!\w)")
+
+
+def _pattern_matches(text: str, pattern: re.Pattern[str] | None) -> bool:
+    if pattern is None:
+        return False
+    return any(
+        previous_token(text, match.start()) not in NEGATION_MARKERS
+        for match in pattern.finditer(text)
+    )
 
 
 class ToolSelector:
@@ -152,6 +167,12 @@ class ToolSelector:
         self.tools = tuple(tools)
         self.threshold = threshold
         self.max_candidates = max_candidates
+        self._compiled: tuple[tuple[Tool, tuple[tuple[str, re.Pattern[str] | None], ...]], ...] = (
+            tuple(
+                (tool, tuple((keyword, _compile_keyword(keyword)) for keyword in tool.keywords))
+                for tool in self.tools
+            )
+        )
 
     def select(self, request: str, *, max_candidates: int | None = None) -> ToolSelection:
         normalized = normalized_text(request)
@@ -159,9 +180,11 @@ class ToolSelector:
         if limit < 1:
             raise ValueError("max_candidates must be positive")
         candidates: list[ToolCandidate] = []
-        for tool in self.tools:
+        for tool, compiled_keywords in self._compiled:
             matched = tuple(
-                keyword for keyword in tool.keywords if _keyword_matches(normalized, keyword)
+                keyword
+                for keyword, pattern in compiled_keywords
+                if _pattern_matches(normalized, pattern)
             )
             score = float(len(matched))
             if score >= self.threshold:

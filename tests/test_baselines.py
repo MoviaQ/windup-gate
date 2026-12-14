@@ -2,8 +2,7 @@ import re
 
 import pytest
 
-from windup_gate.baselines import RULES_VERSION, KeywordRule, classify
-from windup_gate.types import LABELS
+from windup_gate.baselines import KEYWORD_RULES_LABELS, RULES_VERSION, KeywordRule, classify
 
 
 @pytest.mark.parametrize(
@@ -26,7 +25,7 @@ def test_single_intents_return_one_label(text, label):
 def test_result_has_rules_version_and_taxonomy_label():
     result = classify("Przetłumacz ten list")
     assert result.rules_version == RULES_VERSION
-    assert result.label in LABELS
+    assert result.label in KEYWORD_RULES_LABELS
 
 
 @pytest.mark.parametrize("text", ["", "   ", "qxzvjk 987654321"])
@@ -70,6 +69,21 @@ def test_case_and_word_boundaries():
     assert classify("PRZETŁUMACZ TEN LIST").label == "translate"
     assert classify("nietłumacz").label == "other"
     assert classify("Xkod").label == "other"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Przeczytaj kodeks cywilny",
+        "Spisz testament dziadka",
+        "Ten kolor jest bardzo blady",
+        "Urządź pokój w stylu rustykalnym",
+    ],
+)
+def test_short_stems_do_not_match_unrelated_prefix_words(text):
+    result = classify(text)
+    assert result.label == "other"
+    assert result.reason == "no_match"
 
 
 def test_language_target_after_na_is_not_detection():

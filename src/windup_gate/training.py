@@ -16,7 +16,8 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 
 from windup_gate.data import fingerprint, load_splits
-from windup_gate.types import LABELS
+
+TFIDF_ARTIFACT_KIND = "tfidf_intent"
 
 
 def _pipeline(seed: int) -> Pipeline:
@@ -28,24 +29,42 @@ def _pipeline(seed: int) -> Pipeline:
     )
 
 
-def train(directory: Path, output: Path, *, seed: int = 42) -> dict[str, Any]:
-    rows = load_splits(directory)["train"]
-    pipeline = _pipeline(seed)
-    pipeline.fit([row.text for row in rows], [row.label for row in rows])
-    train_hash = fingerprint(rows)
-    metadata = {
-        "model_version": f"tfidf-logreg-v1-{train_hash[:12]}",
+def _common_metadata(
+    rows: list[Any], *, seed: int, train_hash: str, labels: list[str], score_kind: str
+) -> dict[str, Any]:
+    counts = Counter(row.label for row in rows)
+    return {
+        "artifact_kind": TFIDF_ARTIFACT_KIND,
+        "labels": labels,
         "train_fingerprint": train_hash,
         "train_count": len(rows),
-        "train_class_counts": dict(Counter(row.label for row in rows)),
-        "majority_label": Counter(row.label for row in rows).most_common(1)[0][0],
+        "train_class_counts": dict(counts),
+        "majority_label": counts.most_common(1)[0][0],
         "data_sources": sorted({row.source for row in rows}),
         "seed": seed,
         "sklearn_version": sklearn.__version__,
         "python_version": platform.python_version(),
         "created_at_utc": datetime.now(UTC).isoformat(),
-        "score_kind": "uncalibrated_probability",
+        "score_kind": score_kind,
         "config": {"ngram_range": [1, 2], "sublinear_tf": True, "C": 4.0},
+    }
+
+
+def train(directory: Path, output: Path, *, seed: int = 42) -> dict[str, Any]:
+    rows = load_splits(directory)["train"]
+    sorted_labels = sorted({row.label for row in rows})
+    pipeline = _pipeline(seed)
+    pipeline.fit([row.text for row in rows], [row.label for row in rows])
+    train_hash = fingerprint(rows)
+    metadata = {
+        "model_version": f"tfidf-logreg-v1-{train_hash[:12]}",
+        **_common_metadata(
+            rows,
+            seed=seed,
+            train_hash=train_hash,
+            labels=sorted_labels,
+            score_kind="uncalibrated_probability",
+        ),
     }
     output = Path(output)
     if output.exists():
@@ -74,6 +93,8 @@ def train_calibrated(
     texts = [row.text for row in rows]
     labels = [row.label for row in rows]
     groups = [row.group_id for row in rows]
+    sorted_labels = sorted(set(labels))
+    expected_label_set = set(sorted_labels)
     if not 2 <= folds <= len(set(groups)):
         raise ValueError("folds must be between 2 and the number of train groups")
     splitter = GroupKFold(n_splits=folds)
@@ -81,7 +102,7 @@ def train_calibrated(
     fold_metadata: list[dict[str, int]] = []
     for train_index, calibration_index in split_indices:
         fold_labels = {labels[index] for index in train_index}
-        if fold_labels != set(LABELS):
+        if fold_labels != expected_label_set:
             raise ValueError("Every calibration fold must contain all labels")
         fold_metadata.append(
             {
@@ -104,17 +125,13 @@ def train_calibrated(
     metadata = {
         "model_version": f"tfidf-logreg-calibrated-v1-{train_hash[:12]}",
         "base_model_version": f"tfidf-logreg-v1-{train_hash[:12]}",
-        "train_fingerprint": train_hash,
-        "train_count": len(rows),
-        "train_class_counts": dict(Counter(row.label for row in rows)),
-        "majority_label": Counter(row.label for row in rows).most_common(1)[0][0],
-        "data_sources": sorted({row.source for row in rows}),
-        "seed": seed,
-        "sklearn_version": sklearn.__version__,
-        "python_version": platform.python_version(),
-        "created_at_utc": datetime.now(UTC).isoformat(),
-        "score_kind": "sigmoid_calibrated_probability",
-        "config": {"ngram_range": [1, 2], "sublinear_tf": True, "C": 4.0},
+        **_common_metadata(
+            rows,
+            seed=seed,
+            train_hash=train_hash,
+            labels=sorted_labels,
+            score_kind="sigmoid_calibrated_probability",
+        ),
         "calibration": {
             "method": "sigmoid",
             "ensemble": False,
