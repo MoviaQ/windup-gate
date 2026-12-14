@@ -15,7 +15,8 @@ import socketserver
 import stat
 import sys
 import threading
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Protocol
@@ -44,8 +45,19 @@ def _reject_json_constant(token: str) -> Any:
     raise ValueError(f"Non-standard JSON constant not allowed: {token!r}")
 
 
+def _parse_finite_float(raw: str) -> float:
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite float literal not allowed: {raw!r}")
+    return value
+
+
 def _loads_strict_json(raw: bytes) -> Any:
-    return json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    return json.loads(
+        raw.decode("utf-8"),
+        parse_constant=_reject_json_constant,
+        parse_float=_parse_finite_float,
+    )
 
 
 def validate_loopback_host(host: str) -> str:
@@ -121,7 +133,8 @@ class GateService:
 def _make_handler(
     service: GateService,
     request_timeout: float,
-    allowed_hosts: frozenset[str] | None,
+    *,
+    require_loopback_host: bool,
 ) -> type[BaseHTTPRequestHandler]:
     class _GateRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -130,8 +143,7 @@ def _make_handler(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_json(self, status: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        def _send_bytes(self, status: int, body: bytes) -> None:
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -142,11 +154,20 @@ def _make_handler(
             except (BrokenPipeError, ConnectionResetError):
                 return
 
+        def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+            body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self._send_bytes(status, body)
+
         def _check_host(self) -> bool:
-            if allowed_hosts is None:
+            if not require_loopback_host:
                 return True
+            if not isinstance(self.server, ThreadingHTTPServer):
+                self._send_json(500, {"error": "misconfigured_server"})
+                return False
+            bound_port = self.server.server_address[1]
+            allowed = {f"127.0.0.1:{bound_port}", f"localhost:{bound_port}"}
             host = (self.headers.get("Host") or "").strip().lower()
-            if host not in allowed_hosts:
+            if host not in allowed:
                 self._send_json(403, {"error": "invalid Host header"})
                 return False
             return True
@@ -187,15 +208,21 @@ def _make_handler(
                 return
             try:
                 decision = service.analyze(request)
-                serialized = serialize_decision(decision)
+                body = json.dumps(
+                    serialize_decision(decision), ensure_ascii=False, allow_nan=False
+                ).encode("utf-8")
             except DaemonBusyError as exc:
                 self._send_json(503, {"error": str(exc)})
                 return
-            except Exception as exc:  # noqa: BLE001
-                print(f"windup-gate daemon internal error: {exc}", file=sys.stderr, flush=True)
+            except Exception as exc:  # noqa: BLE001 - HTTP 500 error boundary
+                print(
+                    f"windup-gate daemon internal error: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 self._send_json(500, {"error": "internal_server_error"})
                 return
-            self._send_json(200, serialized)
+            self._send_bytes(200, body)
 
     return _GateRequestHandler
 
@@ -223,12 +250,8 @@ class GateHTTPServer(ThreadingHTTPServer):
         *,
         request_timeout: float,
     ) -> None:
-        # Bind first so port=0 resolves to the actual ephemeral port for Host validation.
-        self._allowed_hosts: set[str] = set()
-        super().__init__((host, port), _make_handler(service, request_timeout, None))
-        bound_port = int(self.server_address[1])
-        allowed = frozenset({f"127.0.0.1:{bound_port}", f"localhost:{bound_port}"})
-        self.RequestHandlerClass = _make_handler(service, request_timeout, allowed)
+        handler = _make_handler(service, request_timeout, require_loopback_host=True)
+        super().__init__((host, port), handler)
 
     @property
     def endpoint(self) -> str:
@@ -236,13 +259,16 @@ class GateHTTPServer(ThreadingHTTPServer):
 
 
 def _is_socket_active(path: Path) -> bool:
+    """Return False only when the socket is provably stale; fail closed on other errors."""
     probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     probe.settimeout(0.2)
     try:
         probe.connect(str(path))
         return True
-    except OSError:
+    except (ConnectionRefusedError, FileNotFoundError):
         return False
+    except OSError:
+        return True
     finally:
         probe.close()
 
@@ -259,7 +285,7 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
     ) -> None:
         self.socket_path = Path(socket_path)
         self._socket_inode: int | None = None
-        self.socket_path.parent.mkdir(parents=True, exist_ok=True)
+        self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.socket_path.exists() or self.socket_path.is_symlink():
             mode = os.lstat(self.socket_path).st_mode
             if not stat.S_ISSOCK(mode):
@@ -269,10 +295,11 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
                     f"Another daemon is already listening on socket: {self.socket_path}"
                 )
             self.socket_path.unlink()
+        handler = _make_handler(service, request_timeout, require_loopback_host=False)
         # Restrict umask around bind() to avoid any world-accessible permission window.
         old_umask = os.umask(0o177)
         try:
-            super().__init__(str(self.socket_path), _make_handler(service, request_timeout, None))
+            super().__init__(str(self.socket_path), handler)
             os.chmod(self.socket_path, 0o600)
         finally:
             os.umask(old_umask)
@@ -290,8 +317,13 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
             st = os.lstat(self.socket_path)
             if stat.S_ISSOCK(st.st_mode) and st.st_ino == self._socket_inode:
                 self.socket_path.unlink()
-        except OSError:
-            pass
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            print(
+                f"windup-gate daemon socket cleanup warning: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
 
 
 def create_server(
@@ -314,8 +346,10 @@ def create_server(
     return GateHTTPServer(service, safe_host, port, request_timeout=timeout)
 
 
-def serve_until_signal(server: LocalDaemonServer) -> None:
-    """Serve until SIGINT/SIGTERM, shutting down cleanly from a helper thread."""
+def serve_until_signal(
+    server: LocalDaemonServer, *, on_ready: Callable[[], None] | None = None
+) -> None:
+    """Install SIGINT/SIGTERM handlers before signaling readiness, then serve cleanly."""
     stop_started = threading.Event()
 
     def _trigger_shutdown(_signum: int, _frame: Any) -> None:
@@ -328,41 +362,13 @@ def serve_until_signal(server: LocalDaemonServer) -> None:
     signal.signal(signal.SIGTERM, _trigger_shutdown)
     signal.signal(signal.SIGINT, _trigger_shutdown)
     try:
+        if on_ready is not None:
+            on_ready()
         server.serve_forever()
     finally:
         signal.signal(signal.SIGTERM, prev_sigterm)
         signal.signal(signal.SIGINT, prev_sigint)
         server.server_close()
-
-
-@dataclass(frozen=True)
-class DaemonTarget:
-    timeout: float
-    socket_path: Path | None = None
-    host: str | None = None
-    port: int | None = None
-    base_path: str = ""
-
-    def open_connection(self) -> http.client.HTTPConnection:
-        if self.socket_path is not None:
-            return _UnixHTTPConnection(self.socket_path, timeout=self.timeout)
-        if self.host is None or self.port is None:
-            raise ValueError("Invalid TCP daemon target")
-        return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
-
-
-def _parse_daemon_target(
-    *, url: str | None, socket_path: Path | None, timeout: float
-) -> DaemonTarget:
-    valid_timeout = _validate_positive_timeout("timeout", timeout)
-    if socket_path is not None:
-        if url is not None:
-            raise ValueError("Provide either url or socket_path, not both")
-        return DaemonTarget(timeout=valid_timeout, socket_path=Path(socket_path))
-    if url is None:
-        raise ValueError("Provide either url or socket_path")
-    host, port, base_path = validate_loopback_url(url)
-    return DaemonTarget(timeout=valid_timeout, host=host, port=port, base_path=base_path)
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -382,6 +388,44 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
         sock.settimeout(self.timeout)
         sock.connect(str(self._socket_path))
         self.sock = sock
+
+
+@dataclass(frozen=True)
+class _TcpTarget:
+    host: str
+    port: int
+    base_path: str
+    timeout: float
+
+    def open_connection(self) -> http.client.HTTPConnection:
+        return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+
+
+@dataclass(frozen=True)
+class _UnixTarget:
+    socket_path: Path
+    timeout: float
+    base_path: str = ""
+
+    def open_connection(self) -> http.client.HTTPConnection:
+        return _UnixHTTPConnection(self.socket_path, timeout=self.timeout)
+
+
+DaemonTarget = _TcpTarget | _UnixTarget
+
+
+def _parse_daemon_target(
+    *, url: str | None, socket_path: Path | None, timeout: float
+) -> DaemonTarget:
+    valid_timeout = _validate_positive_timeout("timeout", timeout)
+    if socket_path is not None:
+        if url is not None:
+            raise ValueError("Provide either url or socket_path, not both")
+        return _UnixTarget(socket_path=Path(socket_path), timeout=valid_timeout)
+    if url is None:
+        raise ValueError("Provide either url or socket_path")
+    host, port, base_path = validate_loopback_url(url)
+    return _TcpTarget(host=host, port=port, base_path=base_path, timeout=valid_timeout)
 
 
 def _http_json_request(
@@ -441,36 +485,32 @@ def preflight_via_daemon(
 ) -> Decision:
     """Send a preflight request to the local daemon; never block on daemon failure."""
     target = _parse_daemon_target(url=url, socket_path=socket_path, timeout=timeout)
-    wire_request = (
-        Request(
-            text=request.text,
-            target_text=request.target_text,
-            requires_history=request.requires_history,
-            workspace=request.workspace.resolve(),
-            extra=request.extra,
-        )
+    resolved_request = (
+        replace(request, workspace=request.workspace.resolve())
         if request.workspace is not None and not request.workspace.is_absolute()
         else request
     )
     try:
         status, payload = _http_json_request(
-            target, "POST", "/preflight", body=serialize_request(wire_request)
+            target, "POST", "/preflight", body=serialize_request(resolved_request)
         )
     except TimeoutError as exc:
         return _daemon_fallback(
-            request, "daemon_timeout", f"Daemon timed out after {target.timeout}s: {exc}"
+            resolved_request, "daemon_timeout", f"Daemon timed out after {target.timeout}s: {exc}"
         )
     except (OSError, http.client.HTTPException) as exc:
-        return _daemon_fallback(request, "daemon_unavailable", str(exc))
+        return _daemon_fallback(resolved_request, "daemon_unavailable", str(exc))
     except ValueError as exc:
-        return _daemon_fallback(request, "daemon_protocol_error", str(exc))
+        return _daemon_fallback(resolved_request, "daemon_protocol_error", str(exc))
 
     if status != 200:
         detail = payload.get("error") if isinstance(payload, dict) else str(payload)
         return _daemon_fallback(
-            request, "daemon_protocol_error", f"Daemon returned HTTP {status}: {detail}"
+            resolved_request, "daemon_protocol_error", f"Daemon returned HTTP {status}: {detail}"
         )
     try:
-        return deserialize_decision(payload, request)
+        return deserialize_decision(payload, resolved_request)
     except ValueError as exc:
-        return _daemon_fallback(request, "daemon_protocol_error", f"Invalid daemon response: {exc}")
+        return _daemon_fallback(
+            resolved_request, "daemon_protocol_error", f"Invalid daemon response: {exc}"
+        )

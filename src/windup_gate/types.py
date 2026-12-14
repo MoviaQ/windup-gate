@@ -255,6 +255,55 @@ def deserialize_request(payload: Any, *, require_absolute_workspace: bool = Fals
     )
 
 
+def _parse_prediction(raw_pred: Any) -> Prediction | None:
+    if raw_pred is None:
+        return None
+    if not isinstance(raw_pred, Mapping):
+        raise ValueError("Decision.prediction must be an object or null")
+    _check_keys("Prediction", raw_pred, _PREDICTION_FIELD_NAMES, _PREDICTION_FIELD_NAMES)
+    raw_scores = raw_pred["scores"]
+    if not isinstance(raw_scores, Mapping):
+        raise ValueError("Prediction.scores must be an object")
+    scores: dict[str, float] = {}
+    for key, value in raw_scores.items():
+        if not isinstance(key, str):
+            raise ValueError("Prediction.scores keys must be strings")
+        scores[key] = _require_finite_number(f"Prediction.scores[{key!r}]", value)
+    return Prediction(
+        label=_require_str("Prediction.label", raw_pred["label"], allow_empty=False),
+        score=_require_finite_number("Prediction.score", raw_pred["score"]),
+        margin=_require_finite_number("Prediction.margin", raw_pred["margin"]),
+        model_version=_require_str(
+            "Prediction.model_version", raw_pred["model_version"], allow_empty=False
+        ),
+        scores=scores,
+        has_features=_require_bool("Prediction.has_features", raw_pred["has_features"]),
+        score_kind=_require_str("Prediction.score_kind", raw_pred["score_kind"], allow_empty=False),
+    )
+
+
+def _parse_context_item(item: Any) -> ContextItem:
+    if not isinstance(item, Mapping):
+        raise ValueError("Each context item must be an object")
+    _check_keys("ContextItem", item, _CONTEXT_ITEM_FIELD_NAMES, _CONTEXT_ITEM_FIELD_NAMES)
+    raw_kind = item["kind"]
+    kind = _CONTEXT_KINDS.get(raw_kind) if isinstance(raw_kind, str) else None
+    if kind is None:
+        raise ValueError(f"Invalid context item kind: {raw_kind!r}")
+    raw_score = item["score"]
+    return ContextItem(
+        kind=kind,
+        source=_require_str("ContextItem.source", item["source"], allow_empty=False),
+        path=_require_optional_str("ContextItem.path", item["path"]),
+        start_line=_require_optional_int("ContextItem.start_line", item["start_line"]),
+        end_line=_require_optional_int("ContextItem.end_line", item["end_line"]),
+        content=_require_str("ContextItem.content", item["content"]),
+        score=(
+            None if raw_score is None else _require_finite_number("ContextItem.score", raw_score)
+        ),
+    )
+
+
 def deserialize_decision(payload: Any, request: Request) -> Decision:
     """Reconstruct and strictly validate a Decision from daemon JSON, keeping original Request."""
     if not isinstance(payload, Mapping):
@@ -276,64 +325,11 @@ def deserialize_decision(payload: Any, request: Request) -> Decision:
     result = payload["result"]
     if result is not None and not isinstance(result, dict):
         raise ValueError("Decision.result must be an object or null")
-
-    raw_pred = payload["prediction"]
-    prediction: Prediction | None = None
-    if raw_pred is not None:
-        if not isinstance(raw_pred, Mapping):
-            raise ValueError("Decision.prediction must be an object or null")
-        _check_keys("Prediction", raw_pred, _PREDICTION_FIELD_NAMES, _PREDICTION_FIELD_NAMES)
-        raw_scores = raw_pred["scores"]
-        if not isinstance(raw_scores, Mapping):
-            raise ValueError("Prediction.scores must be an object")
-        scores: dict[str, float] = {}
-        for key, value in raw_scores.items():
-            if not isinstance(key, str):
-                raise ValueError("Prediction.scores keys must be strings")
-            scores[key] = _require_finite_number(f"Prediction.scores[{key!r}]", value)
-        prediction = Prediction(
-            label=_require_str("Prediction.label", raw_pred["label"], allow_empty=False),
-            score=_require_finite_number("Prediction.score", raw_pred["score"]),
-            margin=_require_finite_number("Prediction.margin", raw_pred["margin"]),
-            model_version=_require_str(
-                "Prediction.model_version", raw_pred["model_version"], allow_empty=False
-            ),
-            scores=scores,
-            has_features=_require_bool("Prediction.has_features", raw_pred["has_features"]),
-            score_kind=_require_str(
-                "Prediction.score_kind", raw_pred["score_kind"], allow_empty=False
-            ),
-        )
-
+    prediction = _parse_prediction(payload["prediction"])
     raw_context = payload["context"]
     if not isinstance(raw_context, list):
         raise ValueError("Decision.context must be a list")
-    context_items: list[ContextItem] = []
-    for item in raw_context:
-        if not isinstance(item, Mapping):
-            raise ValueError("Each context item must be an object")
-        _check_keys("ContextItem", item, _CONTEXT_ITEM_FIELD_NAMES, _CONTEXT_ITEM_FIELD_NAMES)
-        raw_kind = item["kind"]
-        kind = _CONTEXT_KINDS.get(raw_kind) if isinstance(raw_kind, str) else None
-        if kind is None:
-            raise ValueError(f"Invalid context item kind: {raw_kind!r}")
-        raw_score = item["score"]
-        context_items.append(
-            ContextItem(
-                kind=kind,
-                source=_require_str("ContextItem.source", item["source"], allow_empty=False),
-                path=_require_optional_str("ContextItem.path", item["path"]),
-                start_line=_require_optional_int("ContextItem.start_line", item["start_line"]),
-                end_line=_require_optional_int("ContextItem.end_line", item["end_line"]),
-                content=_require_str("ContextItem.content", item["content"]),
-                score=(
-                    None
-                    if raw_score is None
-                    else _require_finite_number("ContextItem.score", raw_score)
-                ),
-            )
-        )
-
+    context = tuple(_parse_context_item(item) for item in raw_context)
     return Decision(
         request=request,
         route=route,
@@ -342,6 +338,6 @@ def deserialize_decision(payload: Any, request: Request) -> Decision:
         prediction=prediction,
         completed=completed,
         result=dict(result) if result is not None else None,
-        context=tuple(context_items),
+        context=context,
         error=error,
     )

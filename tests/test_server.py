@@ -13,7 +13,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -25,6 +25,7 @@ from windup_gate.server import (
     GateHTTPServer,
     GateUnixServer,
     LocalDaemonServer,
+    _is_socket_active,
     check_health,
     create_server,
     preflight_via_daemon,
@@ -32,10 +33,14 @@ from windup_gate.server import (
     validate_loopback_url,
 )
 from windup_gate.types import (
+    _CONTEXT_KINDS,
+    _ROUTES,
     ContextItem,
+    ContextKind,
     Decision,
     Prediction,
     Request,
+    Route,
     SpecialistMode,
     SpecialistOutcome,
     deserialize_decision,
@@ -161,6 +166,8 @@ def test_wire_contract_round_trip_for_all_routes(tmp_path):
     ]
     for decision in decisions:
         assert deserialize_decision(serialize_decision(decision), req) == decision
+    assert set(_ROUTES) == set(get_args(Route))
+    assert set(_CONTEXT_KINDS) == set(get_args(ContextKind))
 
 
 def test_loopback_tcp_health_preflight_and_security_guards(tmp_path):
@@ -256,15 +263,18 @@ def test_loopback_tcp_health_preflight_and_security_guards(tmp_path):
             )
             assert conn.getresponse().status == 400
 
-            # NaN constant rejected -> 400.
-            nan_body = b'{"text":"ok","extra":{"x":NaN}}'
-            conn.request(
-                "POST",
-                "/preflight",
-                body=nan_body,
-                headers={**json_headers, "Content-Length": str(len(nan_body))},
-            )
-            assert conn.getresponse().status == 400
+            # NaN constant and overflowing float literal (1e999 -> inf) rejected -> 400.
+            for bad_float_body in (
+                b'{"text":"ok","extra":{"x":NaN}}',
+                b'{"text":"ok","extra":{"a":1e999}}',
+            ):
+                conn.request(
+                    "POST",
+                    "/preflight",
+                    body=bad_float_body,
+                    headers={**json_headers, "Content-Length": str(len(bad_float_body))},
+                )
+                assert conn.getresponse().status == 400
 
             conn.request(
                 "POST", "/preflight", headers={**json_headers, "Content-Length": str(10_000_000)}
@@ -589,3 +599,39 @@ def test_cli_rejects_conflicting_daemon_flags(tmp_path):
 def test_deserialize_decision_enforces_strict_schema(payload: dict[str, Any]):
     with pytest.raises(ValueError):
         deserialize_decision(payload, Request("hello"))
+
+
+def test_unix_socket_fails_closed_on_probe_errors_and_logs_cleanup_warning(monkeypatch, capsys):
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="wg-sec-") as short_dir:
+        sock_dir = Path(short_dir) / "run"
+        sock_path = sock_dir / "gate.sock"
+        built = BuiltGate(gate=Gate(_StubRouter()))
+        server = create_server(built, socket_path=sock_path)
+        assert isinstance(server, GateUnixServer)
+        try:
+            assert stat.S_IMODE(os.lstat(sock_dir).st_mode) == 0o700
+
+            # Non-refused OSErrors (e.g. TimeoutError, PermissionError) must fail closed.
+            for err in (TimeoutError("timed out"), PermissionError("denied")):
+                monkeypatch.setattr(
+                    "windup_gate.server.socket.socket.connect",
+                    lambda _self, _addr, e=err: (_ for _ in ()).throw(e),
+                )
+                assert _is_socket_active(sock_path) is True
+            monkeypatch.undo()
+
+            # Non-FileNotFoundError during unlink logs a warning to stderr.
+            real_unlink = Path.unlink
+
+            def failing_unlink(self: Path, missing_ok: bool = False) -> None:
+                if self == sock_path:
+                    raise PermissionError("read-only dir")
+                real_unlink(self, missing_ok=missing_ok)
+
+            monkeypatch.setattr(Path, "unlink", failing_unlink)
+            server.server_close()
+            assert "socket cleanup warning" in capsys.readouterr().err
+        finally:
+            monkeypatch.undo()
+            if sock_path.exists():
+                sock_path.unlink()

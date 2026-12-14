@@ -193,16 +193,11 @@ def _cmd_preflight(
 ) -> dict[str, Any]:
     if args.workspace is not None and not args.workspace.is_dir():
         raise ValueError(f"Workspace directory does not exist: {args.workspace}")
-    workspace = (
-        args.workspace.resolve()
-        if args.workspace is not None and (args.socket is not None or args.url is not None)
-        else args.workspace
-    )
     request = Request(
         text=args.text,
         target_text=args.target_text,
         requires_history=args.requires_history,
-        workspace=workspace,
+        workspace=args.workspace,
     )
     if args.socket is not None or args.url is not None:
         decision = _preflight_daemon(args, request, root_parser)
@@ -231,8 +226,12 @@ def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
         socket_path=args.socket,
         request_timeout=args.request_timeout,
     )
-    print(f"windup-gate daemon listening on {server.endpoint}", file=sys.stderr, flush=True)
-    serve_until_signal(server)
+    serve_until_signal(
+        server,
+        on_ready=lambda: print(
+            f"windup-gate daemon listening on {server.endpoint}", file=sys.stderr, flush=True
+        ),
+    )
 
 
 def _add_policy_flags(command: argparse.ArgumentParser) -> None:
