@@ -1,8 +1,9 @@
 # WindUp Gate — tablica zadań
 
-Aktualizacja: 2026-12-08 (Asia/Tokyo). Źródło prawdy o statusie i właścicielu pracy.
+Aktualizacja: 2026-12-14. Źródło prawdy o statusie i właścicielu pracy.
 
 Cel i granice systemu: [zakres projektu](docs/project-scope.md).
+Plan przebudowy v2 (Pre-Router przed LLM): [plan v2](plans/v2-prerouter-architecture.md).
 Wymagania i odbiór: [karty zadań](docs/tasks.md).
 Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
@@ -17,23 +18,34 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak. WG-007–013 ukończone przez OpenCode; WG-014 jest propozycją w Przeglądzie;
-WG-015 ukończone wcześniej.
+Brak. Plan przebudowy na architekturę pre-routera v2 jest gotowy w
+[plans/v2-prerouter-architecture.md](plans/v2-prerouter-architecture.md).
+Sugerowany start: **WG-016** (porządki techniczne), potem **WG-017** (kontrakt v2 + tryb `enrich`).
 
 ## Gotowe do wzięcia
 
-Brak wolnych zadań. Następny krok to decyzja o zakresie WG-014.
-Detektor języka jest już zintegrowany w WG-006.
+Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
+
+| ID | Zadanie | Trudność | Zależności | Zakres główny |
+|---|---|---|---|---|
+| WG-016 | [Porządki techniczne i jakość bazy kodu](docs/tasks.md#wg-016--porządki-techniczne-i-jakość-bazy-kodu) | 🟢 Łatwe | Brak | `evaluation.py` (deduplikacja `_is_accepted`), `tests/conftest.py`, `pyright` dla `tests/`, wspólne helpery w `benchmarks/` |
+| WG-017 | [Nowy kontrakt v2 i rejestr specjalistów (solve + enrich)](docs/tasks.md#wg-017--nowy-kontrakt-v2-i-rejestr-specjalistów-solve--enrich) | 🔴 Trudne | WG-016 | `types.py`, nowy `specialists/base.py`, `gate.py`, `policy.py`, migracja `specialists/language.py`, testy trybów `solve`/`enrich` |
+| WG-018 | [Dynamiczna taksonomia (odpięcie od stałej LABELS)](docs/tasks.md#wg-018--dynamiczna-taksonomia-odpięcie-od-stałej-labels) | 🟡 Średnie+ | WG-017 | `data.py`, `training.py`, `specialists/intent.py`, `policy.py`, `evaluation.py`, poprawa granic słów w `baselines.py`/`tools.py` |
+| WG-019 | [Konfiguracja `gate.toml` i modernizacja CLI (`preflight`)](docs/tasks.md#wg-019--konfiguracja-gatetoml-i-modernizacja-cli-preflight) | 🟡 Średnie | WG-017, WG-018 | nowy `config.py`, `cli.py` (`preflight`, `train --calibrated`, ogólne błędy), `README.md` |
+| WG-020 | [Lokalny daemon (`windup-gate serve`) i hook przed LLM](docs/tasks.md#wg-020--lokalny-daemon-windup-gate-serve-i-hook-przed-llm) | 🔴 Trudne | WG-019 | nowy `server.py` (localhost/socket), klient w `cli.py`, `docs/integration-hooks.md` |
+| WG-021 | [Lokalna telemetria i pętla prawdziwych danych](docs/tasks.md#wg-021--lokalna-telemetria-i-pętla-prawdziwych-danych) | 🟢 Łatwe | WG-019 | nowy `telemetry.py` (`data/private/logs.jsonl`), redakcja i eksport próbek do etykietowania |
 
 ## Backlog
 
-Brak.
+| ID | Zadanie | Trudność | Warunek startu / status |
+|---|---|---|---|
+| WG-022 | [Integracja adaptera `anna-grep` (`mode="enrich"`)](docs/tasks.md#wg-022--integracja-adaptera-anna-grep-modeenrich) | 🟡 Średnie | Czeka na WG-017, WG-019 oraz stabilne API/CLI projektu `anna-grep` (w rozwoju) |
+| WG-023 | [Benchmark end-to-end: duży LLM z Gate (`anna-grep`) vs bez Gate](docs/tasks.md#wg-023--benchmark-end-to-end-duży-llm-z-gate-anna-grep-vs-bez-gate) | 🔴 Trudne | Czeka na WG-021 i WG-022 |
+| WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | 🟡 Średnie+ | **Wstrzymane** na rzecz przebudowy v2. [Propozycja](docs/wg-014-multilabel-proposal.md) zachowana; wrócimy, gdy realne logi z WG-021 pokażą potrzebę uruchamiania wielu specjalistów na jednym prompcie |
 
 ## Przegląd
 
-| ID | Zadanie | Właściciel | Dowód |
-|---|---|---|---|
-| WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | OpenCode | [propozycja wieloetykietowości](docs/wg-014-multilabel-proposal.md): dane v2, etykiety, kontrakt, metryki, migracja i ryzyka. Rekomendacja: najpierw wiele etykiet, potem drugi język. **Implementacja nie rozpoczęta**; czeka na decyzję Macieja. Brak zmian kodu, danych i API. |
+Brak.
 
 ## Gotowe
 
@@ -76,3 +88,4 @@ Brak.
 - 2026-12-08: WG-012 ukończone przez OpenCode. Dodano mały katalog narzędzi, deterministyczny selektor leksykalny, zbiór zapytań walidacyjnych/testowych, testy i raport. To wskazanie kandydatów, bez wykonania narzędzi; katalog i zapytania są syntetyczne, więc wyniki nie są niezależnym benchmarkiem.
 - 2026-12-08: WG-013 ukończone przez OpenCode. Dodano opcjonalny klasyfikator embeddingowy i eksperyment porównawczy. Wynik jest negatywny dla mini-encodera na tym zbiorze; nie zmieniono domyślnego modelu ani routingu. Nowa zależność jest opcjonalna, a `uv.lock` zaktualizowany.
 - 2026-12-08: WG-014 zatrzymane na etapie propozycji. Wybrano pierwszy podproblem: wiele etykiet; drugi język odłożony. Powstała propozycja danych, kontraktu, metryk i migracji. Implementacja wymaga decyzji Macieja i osobnej karty z zakresem plików.
+- 2026-12-14: Przegląd kodu i pivot architektoniczny na **v2 (Pre-Router przed LLM)** z obsługą trybu `solve` (`windup-language-recog`) oraz `enrich` (przyszły `anna-grep` i kolejne narzędzia). Powstał [plan przebudowy v2](plans/v2-prerouter-architecture.md) oraz karty zadań WG-016–WG-023 w [docs/tasks.md](docs/tasks.md); WG-014 wstrzymane w Backlog. Tylko dokumentacja i plan; kod, dane i wagi bez zmian.

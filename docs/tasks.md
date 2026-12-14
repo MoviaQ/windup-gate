@@ -237,3 +237,243 @@ i exact match), jawne zachowanie dla zadań częściowo obsługiwanych i histori
 Parafrazy i tłumaczenia tego samego przykładu nie mogą przeciekać między podziałami.
 Rozpoznanie kilku intencji nie oznacza wykonania kilku zadań; dotychczasowy
 `completed` zachowuje swoje znaczenie.
+
+---
+
+# Faza v2 — przebudowa na Pre-Router przed LLM
+
+Kontekst architektoniczny i docelowy kontrakt:
+[plans/v2-prerouter-architecture.md](../plans/v2-prerouter-architecture.md).
+Zadania WG-016–WG-021 można realizować od razu, zanim `anna-grep` będzie gotowy.
+WG-022 i WG-023 wchodzą w momencie udostępnienia interfejsu `anna-grep`.
+
+## WG-016 — porządki techniczne i jakość bazy kodu
+
+**Po co:** usunąć długi techniczne wyłapane przed dużą przebudową architektury, żeby
+kolejne zmiany w `Gate`, `Policy` i `evaluation.py` opierały się na czystym fundamencie.
+
+**Pliki:** `src/windup_gate/evaluation.py`, `tests/conftest.py` (nowy),
+`tests/test_pipeline.py`, `tests/test_data.py`, `pyproject.toml`,
+`benchmarks/benchmark_gate.py`, `benchmarks/embedding_intent.py`.
+
+**Wymagania:**
+
+1. W `evaluation.py` usuń duplikację `_is_accepted()` i użyj jednego źródła prawdy:
+   `Policy(min_score=..., min_margin=...).rejection_reason(prediction) is None`.
+2. Wydziel wspólne helpery testowe (m.in. `write_splits`) do `tests/conftest.py`,
+   aby `tests/test_pipeline.py` nie importowało prywatnie z `test_data`.
+3. Rozszerz `[tool.pyright]` w `pyproject.toml` o `"tests"` (lub jawnie uzasadnij
+   ewentualne wykluczenia) i usuń błędy typów w testach.
+4. Ujednolić funkcję `percentile()` (jeden spójny wzór) oraz `memory_mb()` między
+   `benchmarks/benchmark_gate.py` i `benchmarks/embedding_intent.py` (np. mały
+   moduł pomocniczy `benchmarks/_common.py`).
+5. Nie zmieniaj zewnętrznego zachowania CLI, wag modeli ani danych.
+
+**Odbiór:** wszystkie istniejące testy przechodzą bez regresji, pokrycie ≥80%,
+`ruff check`, `ruff format --check` i `pyright` (wraz z `tests/`) są zielone.
+
+## WG-017 — nowy kontrakt v2 i rejestr specjalistów (solve + enrich)
+
+**Po co:** odkleić `Gate` od jednego zahardkodowanego specjalisty języka i wprowadzić
+tryb `enrich` (przygotowanie kontekstu dla dużego LLM, np. pod przyszły `anna-grep`),
+zachowując tryb `local` (`completed=True`) oraz `fallback`.
+
+**Zależność:** WG-016.
+
+**Pliki:** `src/windup_gate/types.py`, `src/windup_gate/specialists/base.py` (nowy),
+`src/windup_gate/specialists/language.py`, `src/windup_gate/gate.py`,
+`src/windup_gate/policy.py`, `src/windup_gate/__init__.py`, `tests/test_gate.py`,
+`tests/test_language.py`, aktualizacja `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. W `types.py` dodaj `ContextItem`, `SpecialistOutcome` oraz rozszerz `Request`
+   o opcjonalne `workspace: Path | None = None` i `extra: dict[str, Any]` (z
+   zachowaniem `target_text` dla kompatybilności).
+2. Rozszerz `Decision`:
+   - `route: Literal["local", "enrich", "assist", "fallback"]` (albo jednoznaczne
+     zastąpienie `assist` przez `enrich` — decyzja opisana w kontrakcie),
+   - generyczne `result: dict[str, Any] | None = None` zamiast sztywnego
+     `LanguagePrediction | None`,
+   - `context: tuple[ContextItem, ...] = ()` dla wyników trybu `enrich`.
+   - Żelazna reguła: `completed=True` wyłącznie dla `route == "local"`.
+3. Zdefiniuj protokół `LocalSpecialist` w `specialists/base.py` (`name`, `mode`:
+   `"solve" | "enrich"`, `can_handle(request) -> str | None`, `run(request) -> SpecialistOutcome`)
+   oraz wspólne wyjątki `SpecialistInputError` i `SpecialistRuntimeError`.
+4. Zmigruj `WindupLanguageSpecialist` na `LocalSpecialist` (`mode="solve"`),
+   zachowując leniwe ładowanie, walidację długości i respektowanie `und`/niepewności.
+5. Przepisz `Gate` tak, aby przyjmował rejestr `specialists: Mapping[str, LocalSpecialist]`
+   zamiast twardego parametru `language=` i bloku `if prediction.label == "detect_language"`.
+6. Dodaj w `Policy` budżet kontekstu (`max_context_chars`, `max_context_items`)
+   i egzekwuj go w `Gate` dla trybu `enrich` (przekroczenie lub brak wyników → jawny
+   powód albo obcięcie listy całych elementów z jawną adnotacją, bez psucia `request`).
+7. Dodaj testy z zaślepką specjalisty `mode="enrich"` (sukces, brak `workspace`,
+   abstynencja specjalisty, błąd runtime, przekroczenie budżetu kontekstu).
+
+**Odbiór:** `Gate` nie zawiera żadnego hardcodu pod detektor języka; testy obu trybów
+(`solve` i `enrich`) oraz istniejący opcjonalny test rzeczywistych wag języka są zielone.
+
+## WG-018 — dynamiczna taksonomia (odpięcie od stałej LABELS)
+
+**Po co:** dodanie nowego narzędzia (jak `anna-grep` lub kolejnych) nie może wymagać
+edycji stałej `LABELS` w pięciu plikach core'u.
+
+**Zależność:** WG-017.
+
+**Pliki:** `src/windup_gate/types.py`, `src/windup_gate/data.py`,
+`src/windup_gate/training.py`, `src/windup_gate/specialists/intent.py`,
+`src/windup_gate/specialists/embeddings.py`, `src/windup_gate/policy.py`,
+`src/windup_gate/evaluation.py`, powiązane testy.
+
+**Wymagania:**
+
+1. Usuń twardą zależność `data.py`, `training.py`, `intent.py`, `policy.py` i
+   `evaluation.py` od globalnej 5-elementowej krotki `LABELS`.
+2. `load_splits()` ma wyliczać zbiór klas z danych `train` (lub opcjonalnego
+   parametru `allowed_labels`) i pilnować spójności między `train`/`validation`/`test`,
+   zamiast odrzucać wszystko inne niż 5 dawnych klas.
+3. Artefakt modelu zapisuje `labels` w metadanych; `IntentClassifier.load()` waliduje
+   spójność `pipeline.classes_` z metadanymi artefaktu (z zachowaniem odczytu starych
+   artefaktów schema 1 i 2).
+4. `Policy` przyjmuje opcjonalną konfigurację etykiety abstynencji (domyślnie
+   `fallback_label="other"`) i opcjonalny zbiór dozwolonych etykiet zamiast
+   importować globalne `LABELS`.
+5. `baselines.py` i `tools.py` pozostają spójne z nową konwencją; popraw zbyt
+   agresywny prefix-matching (`\w*`) tam, gdzie powoduje oczywiste false positives.
+
+**Odbiór:** testy udowadniają trening, zapis, odczyt, politykę i ewaluację na
+niestandardowej taksonomii (np. 3 klasy: `detect_language`, `code_search`, `other`)
+bez dotykania kodu źródłowego `windup_gate`, przy zachowaniu pełnej kompatybilności
+ze starymi artefaktami.
+
+## WG-019 — konfiguracja `gate.toml` i modernizacja CLI (`preflight`)
+
+**Po co:** zastąpić przekazywanie wielu ścieżek i progów w flagach CLI jednym
+czytelnym plikiem konfiguracyjnym oraz wystawić w CLI brakujące funkcje z v1 i v2.
+
+**Zależność:** WG-017, WG-018.
+
+**Pliki:** `src/windup_gate/config.py` (nowy), `src/windup_gate/cli.py`,
+`tests/test_config.py` (nowy), `tests/test_pipeline.py`, `README.md`.
+
+**Wymagania:**
+
+1. Dodaj `config.py` czytający `gate.toml` przez wbudowane w Python 3.11+ `tomllib`
+   (zero nowych zależności): ścieżka modelu routera, progi `Policy`, budżet
+   kontekstu, lista włączonych specjalistów i ich parametry (np. ścieżka wag).
+2. Rozszerz `cli.py`:
+   - `train --calibrated --folds 5` (wystawienie `train_calibrated()` z WG-010),
+   - `preflight <prompt> [--workspace PATH] [--config gate.toml]` — tryb pod
+     integrację przed LLM (zwraca czysty JSON decyzji + opcjonalnie sformatowany
+     blok kontekstu do wstrzyknięcia),
+   - usuń zahardkodowany prefiks `"Language model unavailable:"` przy `decision.error`
+     i zastąp go nazwą faktycznego handlera/specjalisty.
+3. Zaktualizuj domyślne przykłady w `README.md`, aby nie opierały się wyłącznie
+   na demonstracyjnym modelu `demo`.
+
+**Odbiór:** testy ładowania poprawnego i błędnego `gate.toml`, brak niejawnych
+zależności sieciowych, testy CLI dla `train --calibrated` i `preflight`.
+
+## WG-020 — lokalny daemon (`windup-gate serve`) i hook przed LLM
+
+**Po co:** wyeliminować ~2-sekundowy zimny start modeli PyTorch przy każdym wywołaniu
+CLI oraz dać realny punkt wpięcia Gate'a w codzienny workflow przed dużym LLM.
+
+**Zależność:** WG-019.
+
+**Pliki:** `src/windup_gate/server.py` (nowy), `src/windup_gate/cli.py`,
+`docs/integration-hooks.md` (nowy), `tests/test_server.py` (nowy).
+
+**Wymagania:**
+
+1. Dodaj lekki, lokalny serwer (`windup-gate serve --config gate.toml`), działający
+   wyłącznie na `127.0.0.1` lub Unix domain socket (bez wystawiania na sieć),
+   utrzymujący załadowany router i leniwie rozgrzanych specjalistów w pamięci.
+2. Endpointy minimalne: `GET /health` oraz `POST /preflight` (przyjmuje `Request`
+   w JSON, zwraca `Decision` w JSON).
+3. Komenda `windup-gate preflight --socket ...` (lub `--url http://127.0.0.1:...`)
+   potrafi wysłać zapytanie do działającego daemona i w razie jego braku bezpiecznie
+   zwrócić jawny `fallback` (nigdy nie blokować pracy użytkownika).
+4. Opisz w `docs/integration-hooks.md` gotowy przykład wpięcia jako hook
+   (np. `UserPromptSubmit` w narzędziach agentowych) bez modyfikowania globalnej
+   konfiguracji systemu użytkownika.
+
+**Odbiór:** testy integracyjne startu serwera lokalnego, `/health`, `/preflight`,
+obsługi timeoutu i bezpiecznego fallbacku gdy daemon nie działa; pomiar latencji
+ciepłego wywołania przez daemon vs zimne CLI.
+
+## WG-021 — lokalna telemetria i pętla prawdziwych danych
+
+**Po co:** przerwać uzależnienie od w 100% syntetycznych danych i zacząć zbierać
+rzeczywiste prompty z codziennej pracy do uczciwej oceny i trenowania routera.
+
+**Zależność:** WG-019.
+
+**Pliki:** `src/windup_gate/telemetry.py` (nowy), `src/windup_gate/gate.py`,
+`src/windup_gate/cli.py`, `tests/test_telemetry.py` (nowy), `.gitignore` (weryfikacja).
+
+**Wymagania:**
+
+1. Dodaj opcjonalny, jawnie włączany (domyślnie wyłączony) logger decyzji do
+   `data/private/logs.jsonl` (katalog ignorowany przez Git): timestamp, długość
+   promptu, tekst (z opcją redakcji sekretów/ścieżek), decyzja routera, powód,
+   latencja specjalisty.
+2. Dodaj prostą komendę CLI do eksportu / przygotowania próbek z logów do
+   ręcznego etykietowania (z nadaniem `source="user-real-v1"` i `group_id`).
+3. Nigdy nie wysyłaj logów poza maszynę lokalną i nie kopiuj ich do publicznych
+   katalogów `data/` ani `reports/`.
+
+**Odbiór:** testy zapisu JSONL, weryfikacja że domyślnie nic nie jest zapisywane
+na dysk, testy redakcji wrażliwych wzorców i poprawnego eksportu pod `load_splits()`.
+
+## WG-022 — integracja adaptera `anna-grep` (`mode="enrich"`)
+
+**Po co:** podłączyć drugi główny projekt użytkownika — lokalny mały LLM
+`anna-grep` wyszukujący trafne pliki/fragmenty przed wysłaniem promptu do dużego LLM.
+
+**Zależność:** WG-017, WG-019 oraz gotowe stabilne API/CLI projektu `anna-grep`
+(obecnie w rozwoju — zadanie czeka w Backlog).
+
+**Pliki:** `src/windup_gate/specialists/anna_grep.py` (nowy),
+`tests/test_anna_grep.py` (nowy), `reports/anna-grep-integration.md` (nowy).
+
+**Wymagania:**
+
+1. Zaimplementuj `AnnaGrepSpecialist` zgodny z `LocalSpecialist` (`mode="enrich"`):
+   - `can_handle()` sprawdza obecność i poprawność `request.workspace`,
+   - `run()` wywołuje lokalnego `anna-grep` z jawnym timeoutem i mapuje wyniki na
+     listę `ContextItem(kind="file_slice" | "file_path", ...)`.
+2. Brak trafień, przekroczenie timeoutu lub niska pewność `anna-grep` zwracają
+   jawną abstynencję (`accepted=False`), co kieruje Gate na `fallback` (oryginalny
+   prompt leci bez zmian).
+3. Egzekwuj budżet znaków/plików z `Policy`, aby nie zaśmiecać kontekstu dużego LLM.
+4. Testy jednostkowe na stubach (sukces, brak wyników, timeout, brak `workspace`,
+   błąd procesu/API) + opcjonalny test offline na prawdziwej instancji `anna-grep`.
+
+**Odbiór:** pełna integracja w `gate.toml` i `windup-gate preflight`, raport
+integracji z dokładną wersją `anna-grep`, ograniczeniami i zmierzoną latencją.
+
+## WG-023 — benchmark end-to-end: duży LLM z Gate (`anna-grep`) vs bez Gate
+
+**Po co:** empirycznie zweryfikować główną hipotezę projektu — czy pre-routing
+z `anna-grep` realnie zmniejsza liczbę rund, zużycie tokenów i czas pracy dużego LLM.
+
+**Zależność:** WG-021, WG-022.
+
+**Pliki:** `benchmarks/benchmark_preflight_e2e.py` (nowy),
+`reports/preflight-e2e.md` i `.json` (nowe).
+
+**Wymagania:**
+
+1. Zestaw co najmniej 20–30 realnych zadań koderskich na konkretnym repozytorium
+   (nie syntetycznych zdań z demo).
+2. Porównanie A/B na tym samym dużym modelu:
+   - wariant A: surowy prompt bez Gate,
+   - wariant B: prompt wzbogacony przez Gate + `anna-grep`.
+3. Mierzone metryki: liczba rund tool-calli, tokeny wejściowe/wyjściowe (w tym
+   narzut wstrzykniętego kontekstu), całkowity czas ściana-do-ściany (latencja Gate
+   + LLM), oraz jakość/poprawność końcowej odpowiedzi (czy wstrzyknięty kontekst
+   nie pogorszył wyniku).
+
+**Odbiór:** powtarzalny skrypt i uczciwy raport pokazujący zarówno zyski, jak i
+przypadki, w których Gate spowolnił lub pogorszył wynik.
