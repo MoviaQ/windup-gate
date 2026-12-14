@@ -49,8 +49,11 @@ Przegląd `src/windup_gate/`, `tests/`, `benchmarks/` i `docs/` wykazał konkret
 | `types.py` | Globalna stała `LABELS` (5 sztywnych etykiet), `Decision.result: LanguagePrediction \| None`, `Request.target_text` skrojone pod 1 narzędzie. | Dynamiczna taksonomia; generyczne `SpecialistResult` / `ContextItem`; `Request` z `workspace` i `extra`. |
 | `gate.py` | `Gate.__init__(..., language=...)` oraz 33-liniowy `if prediction.label == "detect_language":` zaszyty w routerze. | Rejestr adapterów `Mapping[str, LocalSpecialist]` z trybami `solve` i `enrich` + wspólna obsługa błędów i budżetu. |
 | `data.py`, `training.py`, `intent.py`, `embeddings.py` | Walidacja na sztywno względem `LABELS` w 5 różnych plikach; brak możliwości dodania klasy bez edycji core'u. | Lista klas pobierana z manifestu/danych przy treningu i zapisywana w artefakcie modelu (`classes_`). |
-| `evaluation.py` | `_is_accepted()` duplikuje `Policy.rejection_reason()` (ryzyko cichego rozjazdu). | Jedno źródło prawdy: wywołanie `Policy.rejection_reason()`. |
-| `cli.py` | Domyślnie stary model `demo`; brak `train --calibrated`, `compare-calibration`, `preflight`; na sztywno `"Language model unavailable:"` dla każdego błędu. | Nowe podkomendy, plik konfiguracyjny `gate.toml`, ogólne raportowanie błędów per specjalista. |
+| `cli.py` | Domyślnie stary model `demo`; brak `train --calibrated`, `compare-calibration`, `preflight`; na sztywno `"Language model unavailable:"`; `Policy(...)` wołane pozycyjnie; `asdict` + `json.dumps` nie serializuje `Path`. | Nowe podkomendy, `gate.toml`, ogólne błędy per specjalista, jawny serializer JSON (obsługa `Path`), argumenty nazwane w `Policy`. |
+| `evaluation.py` | `_is_accepted()` duplikuje `Policy.rejection_reason()`; bezwarunkowo woła 5-klasowy polski `baselines.classify()`; `select_policy_thresholds()` ma złożoność $O(n^2)$ (wąskie gardło pod logi WG-021). | Jedno źródło prawdy (`Policy`), opcjonalny baseline zgodny z taksonomią, optymalizacja doboru progów. |
+| `specialists/intent.py` & `embeddings.py` | Kolizja `schema_version=1` między różnymi typami artefaktów; `intent.py` wymaga kroku `"tfidf"`; `embeddings.py` jest martwe w runtime. | Jawne pole `artifact_kind` w metadanych artefaktu; spójny interfejs `Router`. |
+| `data/curated/build.py` | Importuje produkcyjne `LABELS` i nadpisuje zamrożone pliki `train/validation/test.jsonl` w miejscu. | Zabezpieczenie przed nadpisaniem bez jawnej flagi `--force` + niezależna stała historycznej taksonomii v1. |
+| Dokumentacja (`project-scope.md`, `opencode-handoff.md`) | Opisuje v1; gotowy prompt w `opencode-handoff.md` nadal każe robić ukończone WG-007. | Przepisanie `project-scope.md` i promptu startowego w `opencode-handoff.md` pod v2 już w WG-016. |
 | `tools.py` & `baselines.py` | „Wyspy” niepodpięte do `Gate`; naiwny prefix-matching (`\w*`) dający false positives (`kod`→`kodeks`, `test`→`testament`); `tools.py` bez negacji. | Ujednolicenie lub świadome wpięcie do warstwy routingu + poprawa dopasowania granic słów. |
 | `specialists/language.py` | Wymaga ręcznego `PYTHONPATH`; zimny start PyTorch ~2,16 s przy każdym wywołaniu CLI. | Wspólny protokół adaptera + opcjonalny lekki daemon/serwer lokalny utrzymujący wagi w RAM-ie. |
 | `benchmarks/` & `tests/` | Zduplikowane `percentile()` (2 różne wzory!) i `memory_mb()`; `tests/test_pipeline.py` importuje helpery z `test_data.py` bez `conftest.py`; `pyright` nie sprawdza `tests/` ani `benchmarks/`. | Wspólne helpery benchmarkowe, `tests/conftest.py`, poszerzenie `pyright` o `tests/`. |
@@ -127,13 +130,13 @@ class LocalSpecialist(Protocol):
         ...
 ```
 
-Dzięki temu `Gate.analyze()` nie zna szczegółów żadnego konkretnego modelu:
+Dzięki temu `Gate.analyze()` nie zna szczegółów żadnego konkretnego modelu ani konkretnej metody routingu (woła wymienny interfejs `Router` — dziś reguły/TF-IDF, jutro One-vs-Rest lub mały model):
 1. Waliduje wejście (`empty_input`, `input_too_long`, `history_required`).
-2. Pyta router o decyzję (intencja / lista kandydatów).
-3. Sprawdza `Policy` (progi pewności, `other` → fallback).
+2. Pyta `Router` o kandydata/kandydatów (z możliwością użycia samego routera regułowego bez ładowania `IntentClassifier`).
+3. Sprawdza `Policy` — z **osobnymi progami dla trybu `solve` (wysoka precyzja, bo zastępuje LLM) i trybu `enrich` (łagodniejszy próg, bo sam specjalista może odstąpić)**.
 4. Szuka specjalisty w rejestrze `self.specialists.get(label)`.
-5. Sprawdza `specialist.can_handle(request)`.
-6. Wywołuje `specialist.run(request)` z obsługą błędów (`SpecialistError`) i limitu kontekstu (`max_context_chars`).
+5. Sprawdza `specialist.can_handle(request)` (twardy kontekst: obecność `workspace`, `target_text` itd.).
+6. Wywołuje `specialist.run(request)` z obsługą błędów (`SpecialistError`) i budżetu kontekstu (`max_context_chars`, `max_context_items`).
 7. Mapuje `SpecialistOutcome` na `route="local"` (`completed=True`) albo `route="enrich"` (`completed=False`, z `context`), albo `fallback`.
 
 ### 3.3. Docelowy układ katalogów

@@ -253,21 +253,29 @@ WG-022 i WG-023 wchodzą w momencie udostępnienia interfejsu `anna-grep`.
 kolejne zmiany w `Gate`, `Policy` i `evaluation.py` opierały się na czystym fundamencie.
 
 **Pliki:** `src/windup_gate/evaluation.py`, `tests/conftest.py` (nowy),
-`tests/test_pipeline.py`, `tests/test_data.py`, `pyproject.toml`,
-`benchmarks/benchmark_gate.py`, `benchmarks/embedding_intent.py`.
+`tests/test_pipeline.py`, `tests/test_data.py`, `tests/test_calibration.py`,
+`pyproject.toml`, `benchmarks/benchmark_gate.py`, `benchmarks/embedding_intent.py`,
+`data/curated/build.py`, `docs/project-scope.md`, `docs/opencode-handoff.md`.
 
 **Wymagania:**
 
 1. W `evaluation.py` usuń duplikację `_is_accepted()` i użyj jednego źródła prawdy:
    `Policy(min_score=..., min_margin=...).rejection_reason(prediction) is None`.
 2. Wydziel wspólne helpery testowe (m.in. `write_splits`) do `tests/conftest.py`,
-   aby `tests/test_pipeline.py` nie importowało prywatnie z `test_data`.
-3. Rozszerz `[tool.pyright]` w `pyproject.toml` o `"tests"` (lub jawnie uzasadnij
-   ewentualne wykluczenia) i usuń błędy typów w testach.
+   aby `tests/test_pipeline.py` i `tests/test_calibration.py` nie duplikowały ani
+   nie importowały prywatnie helperów z `test_data.py`.
+3. Rozszerz `[tool.pyright]` w `pyproject.toml` o `"tests"` (oraz rozważ linta
+   `ruff` na `benchmarks/`) i usuń ewentualne błędy typów w testach.
 4. Ujednolić funkcję `percentile()` (jeden spójny wzór) oraz `memory_mb()` między
    `benchmarks/benchmark_gate.py` i `benchmarks/embedding_intent.py` (np. mały
    moduł pomocniczy `benchmarks/_common.py`).
-5. Nie zmieniaj zewnętrznego zachowania CLI, wag modeli ani danych.
+5. Zabezpiecz `data/curated/build.py` przed przypadkowym nadpisaniem zamrożonych
+   plików (domyślnie odmawiaj zapisu gdy pliki istnieją, dodaj jawną flagę
+   `--force` i odetnij go od produkcyjnej stałej `LABELS`).
+6. Zaktualizuj `docs/project-scope.md` i sekcję startową/prompt w
+   `docs/opencode-handoff.md` pod kierunek v2 (usuń przestarzałe polecenie
+   „wykonaj WG-007”), żeby nowe sesje agentów nie powtarzały ukończonej pracy.
+7. Nie zmieniaj zewnętrznego zachowania CLI, wag modeli ani danych.
 
 **Odbiór:** wszystkie istniejące testy przechodzą bez regresji, pokrycie ≥80%,
 `ruff check`, `ruff format --check` i `pyright` (wraz z `tests/`) są zielone.
@@ -302,13 +310,17 @@ zachowując tryb `local` (`completed=True`) oraz `fallback`.
    oraz wspólne wyjątki `SpecialistInputError` i `SpecialistRuntimeError`.
 4. Zmigruj `WindupLanguageSpecialist` na `LocalSpecialist` (`mode="solve"`),
    zachowując leniwe ładowanie, walidację długości i respektowanie `und`/niepewności.
-5. Przepisz `Gate` tak, aby przyjmował rejestr `specialists: Mapping[str, LocalSpecialist]`
-   zamiast twardego parametru `language=` i bloku `if prediction.label == "detect_language"`.
-6. Dodaj w `Policy` budżet kontekstu (`max_context_chars`, `max_context_items`)
-   i egzekwuj go w `Gate` dla trybu `enrich` (przekroczenie lub brak wyników → jawny
-   powód albo obcięcie listy całych elementów z jawną adnotacją, bez psucia `request`).
+5. Przepisz `Gate` tak, aby przyjmował wymienny `Router` (pozwalający używać
+   klasyfikatora ML, reguł lub hybrydy bez twardego wymogu `IntentClassifier`)
+   oraz rejestr `specialists: Mapping[str, LocalSpecialist]` zamiast twardego
+   parametru `language=` i bloku `if prediction.label == "detect_language"`.
+6. W `Policy` dodaj **osobne progi dla trybu `solve` (surowsze) i trybu `enrich`
+   (łagodniejsze)** oraz budżet kontekstu (`max_context_chars`, `max_context_items`);
+   używaj argumentów nazwanych przy tworzeniu `Policy` w `cli.py` i dodaj jawny
+   serializer JSON dla `Decision` (obsługa `Path` w `Request.workspace`).
 7. Dodaj testy z zaślepką specjalisty `mode="enrich"` (sukces, brak `workspace`,
-   abstynencja specjalisty, błąd runtime, przekroczenie budżetu kontekstu).
+   abstynencja specjalisty, błąd runtime, przekroczenie budżetu kontekstu,
+   różne progi `solve` vs `enrich`).
 
 **Odbiór:** `Gate` nie zawiera żadnego hardcodu pod detektor języka; testy obu trybów
 (`solve` i `enrich`) oraz istniejący opcjonalny test rzeczywistych wag języka są zielone.
@@ -332,14 +344,20 @@ edycji stałej `LABELS` w pięciu plikach core'u.
 2. `load_splits()` ma wyliczać zbiór klas z danych `train` (lub opcjonalnego
    parametru `allowed_labels`) i pilnować spójności między `train`/`validation`/`test`,
    zamiast odrzucać wszystko inne niż 5 dawnych klas.
-3. Artefakt modelu zapisuje `labels` w metadanych; `IntentClassifier.load()` waliduje
-   spójność `pipeline.classes_` z metadanymi artefaktu (z zachowaniem odczytu starych
-   artefaktów schema 1 i 2).
+3. Artefakt modelu zapisuje `labels` oraz `artifact_kind` (np. `"tfidf_intent"`,
+   `"embedding_intent"`, usuwając kolizję `schema_version=1`) w metadanych;
+   `IntentClassifier.load()` waliduje spójność `pipeline.classes_` z metadanymi
+   artefaktu (z zachowaniem odczytu starych artefaktów schema 1 i 2).
 4. `Policy` przyjmuje opcjonalną konfigurację etykiety abstynencji (domyślnie
    `fallback_label="other"`) i opcjonalny zbiór dozwolonych etykiet zamiast
    importować globalne `LABELS`.
-5. `baselines.py` i `tools.py` pozostają spójne z nową konwencją; popraw zbyt
-   agresywny prefix-matching (`\w*`) tam, gdzie powoduje oczywiste false positives.
+5. W `evaluation.py` uczyń baseline regułowy `baselines.classify()` opcjonalnym
+   (uruchamianym tylko, gdy etykiety zbioru pasują do reguł lub gdy przekazano
+   własny baseline) oraz zoptymalizuj `select_policy_thresholds()` tak, by nie
+   robiło pełnego $O(n^2)$ przy tysiącach przykładów z WG-021.
+6. `baselines.py` i `tools.py` pozostają spójne z nową konwencją; popraw zbyt
+   agresywny prefix-matching (`\w*`) tam, gdzie powoduje oczywiste false positives,
+   oraz uniezależnij testy logiki od twardych liczb `data/demo` (`5` klas / `60` rekordów).
 
 **Odbiór:** testy udowadniają trening, zapis, odczyt, politykę i ewaluację na
 niestandardowej taksonomii (np. 3 klasy: `detect_language`, `code_search`, `other`)
