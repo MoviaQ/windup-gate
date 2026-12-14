@@ -3,9 +3,7 @@
 import argparse
 import json
 import re
-import signal
 import sys
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +23,7 @@ from windup_gate.server import (
     DEFAULT_REQUEST_TIMEOUT,
     create_server,
     preflight_via_daemon,
+    serve_until_signal,
 )
 from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.types import Decision, Request, serialize_decision
@@ -112,18 +111,51 @@ def _apply_language_override(
     return tuple(updated)
 
 
-def _run_gate(
-    config: GateConfig,
-    request: Request,
-    *,
-    policy_overrides: dict[str, Any] | None = None,
-) -> Decision:
-    built = build_gate(config, policy_overrides=policy_overrides)
+def _report_decision_error(decision: Decision) -> None:
+    if not decision.error:
+        return
+    if decision.handler is None:
+        print(f"Daemon unavailable: {decision.error}", file=sys.stderr)
+    else:
+        print(f"Specialist '{decision.handler}' unavailable: {decision.error}", file=sys.stderr)
+
+
+def _preflight_local(args: argparse.Namespace, request: Request) -> Decision:
+    base = load_config(args.config) if args.config else GateConfig()
+    router_model = args.model if args.model is not None else base.router_model
+    specialists = _apply_language_override(base.specialists, args.language_model)
+    config = GateConfig(
+        router_model=router_model,
+        policy_overrides=base.policy_overrides,
+        specialists=specialists,
+    )
+    built = build_gate(config, policy_overrides=_extract_policy_overrides(args))
     if built.router_error is not None:
         print(f"Model unavailable: {built.router_error}", file=sys.stderr)
     decision = built.gate.analyze(request)
-    if decision.error:
-        print(f"Specialist '{decision.handler}' unavailable: {decision.error}", file=sys.stderr)
+    _report_decision_error(decision)
+    return decision
+
+
+def _preflight_daemon(
+    args: argparse.Namespace, request: Request, root_parser: argparse.ArgumentParser
+) -> Decision:
+    if (
+        args.config is not None
+        or args.model is not None
+        or args.language_model is not None
+        or _extract_policy_overrides(args)
+    ):
+        root_parser.error(
+            "Local config/model/policy flags cannot be combined with --socket or --url"
+        )
+    decision = preflight_via_daemon(
+        request,
+        url=args.url,
+        socket_path=args.socket,
+        timeout=args.timeout,
+    )
+    _report_decision_error(decision)
     return decision
 
 
@@ -161,53 +193,29 @@ def _cmd_preflight(
 ) -> dict[str, Any]:
     if args.workspace is not None and not args.workspace.is_dir():
         raise ValueError(f"Workspace directory does not exist: {args.workspace}")
-    daemon_socket = getattr(args, "socket", None)
-    daemon_url = getattr(args, "url", None)
-    if daemon_socket is not None and daemon_url is not None:
-        root_parser.error("Use either --socket or --url, not both")
-
+    workspace = (
+        args.workspace.resolve()
+        if args.workspace is not None and (args.socket is not None or args.url is not None)
+        else args.workspace
+    )
     request = Request(
         text=args.text,
         target_text=args.target_text,
         requires_history=args.requires_history,
-        workspace=args.workspace,
+        workspace=workspace,
     )
-    if daemon_socket is not None or daemon_url is not None:
-        if (
-            args.config is not None
-            or args.model is not None
-            or args.language_model is not None
-            or _extract_policy_overrides(args)
-        ):
-            root_parser.error(
-                "Local config/model/policy flags cannot be combined with --socket or --url"
-            )
-        decision = preflight_via_daemon(
-            request,
-            url=daemon_url,
-            socket_path=daemon_socket,
-            timeout=args.timeout,
-        )
-        if decision.error:
-            print(f"Specialist '{decision.handler}' unavailable: {decision.error}", file=sys.stderr)
+    if args.socket is not None or args.url is not None:
+        decision = _preflight_daemon(args, request, root_parser)
     else:
-        base = load_config(args.config) if args.config else GateConfig()
-        router_model = args.model if args.model is not None else base.router_model
-        specialists = _apply_language_override(base.specialists, args.language_model)
-        config = GateConfig(
-            router_model=router_model,
-            policy_overrides=base.policy_overrides,
-            specialists=specialists,
-        )
-        decision = _run_gate(config, request, policy_overrides=_extract_policy_overrides(args))
+        decision = _preflight_local(args, request)
     output = serialize_decision(decision)
-    if getattr(args, "include_context_block", False):
+    if args.include_context_block:
         block = format_context_block(decision)
         output["context_block"] = block or None
     return output
 
 
-def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -> int:
+def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -> None:
     if args.socket is not None and (args.host is not None or args.port is not None):
         root_parser.error("Use either --socket or --host/--port, not both")
     config = load_config(args.config) if args.config else GateConfig()
@@ -223,24 +231,8 @@ def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
         socket_path=args.socket,
         request_timeout=args.request_timeout,
     )
-    is_main_thread = threading.current_thread() is threading.main_thread()
-    previous_sigterm = signal.getsignal(signal.SIGTERM) if is_main_thread else None
-
-    def _stop_handler(_signum: int, _frame: Any) -> None:
-        raise KeyboardInterrupt
-
-    if is_main_thread:
-        signal.signal(signal.SIGTERM, _stop_handler)
     print(f"windup-gate daemon listening on {server.endpoint}", file=sys.stderr, flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        if is_main_thread and previous_sigterm is not None:
-            signal.signal(signal.SIGTERM, previous_sigterm)
-        server.server_close()
-    return 0
+    serve_until_signal(server)
 
 
 def _add_policy_flags(command: argparse.ArgumentParser) -> None:
@@ -282,7 +274,14 @@ def parser() -> argparse.ArgumentParser:
         help="Trusted local Wind-Up language weights; upstream source must be on PYTHONPATH",
     )
     _add_policy_flags(analyze)
-    analyze.set_defaults(config=None, workspace=None, include_context_block=False)
+    analyze.set_defaults(
+        config=None,
+        workspace=None,
+        socket=None,
+        url=None,
+        timeout=DEFAULT_CLIENT_TIMEOUT,
+        include_context_block=False,
+    )
 
     preflight = commands.add_parser(
         "preflight",
@@ -298,13 +297,14 @@ def parser() -> argparse.ArgumentParser:
         "--language-model", type=Path, default=None, help="Override local language weights path"
     )
     _add_policy_flags(preflight)
-    preflight.add_argument(
+    daemon_group = preflight.add_mutually_exclusive_group()
+    daemon_group.add_argument(
         "--socket",
         type=Path,
         default=None,
         help="Send preflight request to a running local daemon Unix socket",
     )
-    preflight.add_argument(
+    daemon_group.add_argument(
         "--url",
         default=None,
         help="Send preflight request to a running local daemon URL (http://127.0.0.1:PORT)",
@@ -370,7 +370,8 @@ def main(argv: list[str] | None = None) -> int:
     args = root_parser.parse_args(argv)
     try:
         if args.command == "serve":
-            return _cmd_serve(args, root_parser)
+            _cmd_serve(args, root_parser)
+            return 0
         if args.command == "train":
             output = _cmd_train(args, root_parser)
         elif args.command == "evaluate":
