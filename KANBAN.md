@@ -42,9 +42,7 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 ## Przegląd
 
-| ID | Zadanie | Właściciel | Dowód |
-|---|---|---|---|
-| WG-016 | Porządki techniczne i jakość bazy kodu | Antigravity | Usunięto `_is_accepted()` w `evaluation.py` (jedno źródło prawdy przez `Policy.rejection_reason()`), wydzielono `write_splits`/`write_split_records` do `tests/conftest.py`, rozszerzono `pyright` o `tests/`, ujednolicono `percentile()`/`memory_mb()` w `benchmarks/_common.py`, dodano ochronę `--force` i lokalne `CURATED_V1_LABELS` w `data/curated/build.py`, zaktualizowano `docs/project-scope.md` i `docs/opencode-handoff.md` pod v2. Sprawdzenia: 145 passed, 1 skipped (92,89% pokrycia), `ruff check`/`format`, `pyright` (z `tests/`), `uv build` OK. Bez zmian wag, danych ani zewnętrznego CLI. |
+Brak.
 
 ## Gotowe
 
@@ -65,6 +63,7 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 | WG-011 | Czas i zasoby | OpenCode | [raport](reports/performance.md) + JSON; `benchmarks/benchmark_gate.py`. macOS arm64, 12 CPU, Python 3.13.5, sklearn 1.9.1: start procesu p50/p95 83,0/123,7 ms; ładowanie modelu 1,28/24,0 ms; rozgrzana predykcja intencji 0,36/0,84 ms; rozgrzany detektor języka 0,41/0,87 ms. Zimne pierwsze wywołanie detektora 2158 ms (import torch + wagi), RSS 109,6 MB; model 26 021 B, wagi języka 67 879 025 B. Detektor opcjonalny; bez ścieżek wynik to `measured: false`, nie zero. Brak porównania z LLM i pomiaru GPU/energii. |
 | WG-012 | Wybór instrukcji/narzędzi | OpenCode | [raport](reports/tool-selection.md) + JSON, [katalog](docs/tool-catalog.md), `src/windup_gate/tools.py`, `data/tool_catalog/`. 8 narzędzi, 12 zapytań walidacyjnych / 13 testowych; próg 1,0 wybrany na walidacji. Exact match 12/12 na walidacji, 12/13 na teście; recall@3 1,000 / 0,923; średni kontekst 84,8 / 71,2 znaków vs 610 dla całego katalogu. Brak pasującej pozycji daje jawną abstynencję; testowy hard case „Zrób z tego krótszą wersję” nie trafia. Brak wykonania narzędzi, API i `completed=True`. Katalog i zapytania syntetyczne, napisane razem — wynik walidacyjny nie jest niezależny. Testy: 131 OK, 1 pominięty, pokrycie 94,73%; Ruff i Pyright OK. |
 | WG-013 | Embeddingi / SetFit jako porównanie | OpenCode | [raport](reports/embedding-comparison.md) + JSON; opcjonalny `EmbeddingIntentClassifier`, `benchmarks/embedding_intent.py`, extra `embeddings` w `pyproject.toml`/`uv.lock`, testy. Encoder `paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0, 384 wymiary, 479,7 MB, lokalny cache). Na walidacji: TF-IDF 0,84 accuracy / 0,8349 macro-F1; reguły 0,86 / 0,8654; embeddingi 0,68 / 0,6858. Predykcja p50/p95: 0,37/1,10 ms, 0,012/0,016 ms i 17,18/22,51 ms. Wynik negatywny dla embeddingów w tym ustawieniu; test odłożony, brak zmiany domyślnego modelu. Testy: 138 OK, 1 pominięty, pokrycie 93,24%; Ruff i Pyright OK. |
+| WG-016 | Porządki techniczne i jakość bazy kodu | Antigravity | PR #1 (thermo-nuclear review R1→R2 APPROVE). Usunięto `_is_accepted()` w `evaluation.py` (jedno źródło prawdy przez `Policy`), wydzielono typowane fixture'y `write_splits`/`write_split_records` do `tests/conftest.py`, rozszerzono `pyright` o `tests/`, ujednolicono nearest-rank `percentile()`/`memory_mb()` w `benchmarks/_common.py`, dodano ochronę `--force` i lokalne `CURATED_V1_LABELS` w `data/curated/build.py`, zaktualizowano `docs/project-scope.md` i `docs/opencode-handoff.md` pod v2. Sprawdzenia: 146 passed, 1 skipped (pokrycie 92,89%), `ruff check`/`format`, `pyright`, `uv build` OK. Bez zmian wag, danych ani zewnętrznego CLI; końcowy `test` nie był oceniany. |
 
 ## Blokady
 

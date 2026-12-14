@@ -7,10 +7,9 @@ from typing import Any, Protocol
 
 import pytest
 
-from windup_gate.data import Example
+from windup_gate.data import SPLITS, Example
 from windup_gate.types import LABELS
 
-SPLITS = ("train", "validation", "test")
 SplitMutator = Callable[[str, list[dict[str, Any]]], None]
 TextTransform = Callable[[str, Example], str]
 
