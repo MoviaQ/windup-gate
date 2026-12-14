@@ -86,9 +86,11 @@ interfejs powinno zaktualizować tę sekcję):
 - `serialize_decision(decision)` konwertuje `Decision` (w tym `Path`) do słownika JSON.
 - `WindupLanguageSpecialist(model_path)` implementuje `LocalSpecialist` (`mode="solve"`)
   oraz zachowuje `predict(text) -> LanguagePrediction` (leniwe ładowanie).
-- `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=0.4, enrich_min_margin=0.08,
+- `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10)` — surowsze progi dla
-  `solve`/`assist`, łagodniejsze dla `enrich`, plus budżet kontekstu (`context_rejection_reason`).
+  `solve`/`assist`, łagodniejsze dla `enrich` (domyślnie `min(0.4, min_score)` oraz
+  `min(0.08, min_margin)`, zawsze `<=` odpowiedniego progu `solve`), plus budżet kontekstu
+  (`context_rejection_reason`).
 - `train(directory, output, seed=42)` oraz `train_calibrated(directory, output, seed=42, folds=5)` —
   wyłącznie na `train`, bez nadpisywania istniejących plików.
 - `evaluate(directory, model_path, split="validation", ...)` — ocena intencji z sekcją `baselines`
