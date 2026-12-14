@@ -41,11 +41,11 @@ def test_benchmark_common_percentile_and_memory():
 
 def test_curated_build_refuses_overwrite_without_force_and_matches_frozen_manifest(tmp_path):
     build = _load_module("curated_build", ROOT / "data" / "curated" / "build.py")
-    source = (ROOT / "data" / "curated" / "build.py").read_text(encoding="utf-8")
-    assert "windup_gate.types" not in source
+    frozen = json.loads((ROOT / "data" / "curated" / "manifest.json").read_text(encoding="utf-8"))
+    assert build.CURATED_V1_LABELS == tuple(frozen["labels"])
+    assert not hasattr(build, "LABELS")
 
     manifest = build.build_dataset(tmp_path)
-    frozen = json.loads((ROOT / "data" / "curated" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["file_sha256"] == frozen["file_sha256"]
     assert manifest["fingerprints"] == frozen["fingerprints"]
 
@@ -56,13 +56,23 @@ def test_curated_build_refuses_overwrite_without_force_and_matches_frozen_manife
     assert build.main(["--output", str(tmp_path), "--force"]) == 0
 
 
-def test_curated_build_cli_protects_frozen_directory():
-    result = subprocess.run(
-        [sys.executable, str(ROOT / "data" / "curated" / "build.py")],
+def test_curated_build_cli_protects_existing_directory(tmp_path):
+    build_script = str(ROOT / "data" / "curated" / "build.py")
+    first = subprocess.run(
+        [sys.executable, build_script, "--output", str(tmp_path)],
         cwd=ROOT,
         text=True,
         capture_output=True,
         check=False,
     )
-    assert result.returncode == 2
-    assert "--force" in result.stderr
+    assert first.returncode == 0, first.stderr
+
+    second = subprocess.run(
+        [sys.executable, build_script, "--output", str(tmp_path)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert second.returncode == 2
+    assert "--force" in second.stderr

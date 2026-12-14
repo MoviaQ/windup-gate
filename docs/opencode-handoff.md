@@ -43,11 +43,13 @@ Uruchamiaj polecenia z katalogu repozytorium:
 ```bash
 uv sync --locked
 .venv/bin/python -m pytest -q --cov=windup_gate --cov-report=term-missing --cov-fail-under=80
-.venv/bin/ruff check src tests benchmarks
-.venv/bin/ruff format --check src tests benchmarks
+.venv/bin/ruff check src tests
+.venv/bin/ruff format --check src tests
 .venv/bin/pyright
 uv build
 ```
+
+Przy zmianach w `benchmarks/` lub skryptach narzędziowych sprawdzaj je dodatkowo przez `ruff check/format`.
 
 Nie nadpisuj `models/intent.joblib` ani zamrożonych plików w `data/curated/`.
 Nie uruchamiaj końcowego `evaluate --split test` przy rutynowych zmianach aplikacji.

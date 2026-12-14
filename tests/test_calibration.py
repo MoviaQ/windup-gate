@@ -180,6 +180,11 @@ def test_threshold_selection_rejects_empty_input():
         select_policy_thresholds([], [])
 
 
+def test_threshold_selection_rejects_out_of_range_scores():
+    with pytest.raises(ValueError):
+        select_policy_thresholds([prediction("translate", 1.2, 0.5)], ["translate"])
+
+
 def test_threshold_selection_keeps_close_scores_apart():
     truth = ["translate", "translate"]
     predictions = [

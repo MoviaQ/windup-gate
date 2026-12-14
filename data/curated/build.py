@@ -15,11 +15,25 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 from windup_gate.data import fingerprint, load_splits
 
 CURATED_V1_LABELS = ("code_help", "detect_language", "other", "summarize", "translate")
+
+
+class CuratedManifest(TypedDict):
+    source: str
+    seed: int
+    labels: list[str]
+    group_split_sizes: dict[str, int]
+    rule: str
+    groups: dict[str, dict[str, str]]
+    split_counts: dict[str, dict[str, int]]
+    file_sha256: dict[str, str]
+    fingerprints: dict[str, str]
+
+
 SEED = 20261208
 SOURCE = "synthetic-opencode-curated-v1"
 SPLITS = ("train", "validation", "test")
@@ -382,7 +396,7 @@ def rows_for(split: str) -> list[dict[str, str]]:
     return rows
 
 
-def build_dataset(output: Path = OUTPUT, *, force: bool = False) -> dict[str, Any]:
+def build_dataset(output: Path = OUTPUT, *, force: bool = False) -> CuratedManifest:
     targets = [output / f"{split}.jsonl" for split in SPLITS] + [output / "manifest.json"]
     existing = [path for path in targets if path.exists()]
     if existing and not force:
@@ -417,7 +431,7 @@ def build_dataset(output: Path = OUTPUT, *, force: bool = False) -> dict[str, An
             f"{label}-{index:02d}": group_split(label, index) for index in range(len(GROUPS[label]))
         }
     loaded = load_splits(output)
-    manifest: dict[str, Any] = {
+    manifest: CuratedManifest = {
         "source": SOURCE,
         "seed": SEED,
         "labels": list(CURATED_V1_LABELS),

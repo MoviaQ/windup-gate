@@ -234,9 +234,8 @@ def calibration_summary(predictions: list[Prediction], truth: list[str]) -> dict
 
 
 def _threshold_metrics(
-    predictions: list[Prediction], truth: list[str], min_score: float, min_margin: float
+    predictions: list[Prediction], truth: list[str], policy: Policy
 ) -> dict[str, Any]:
-    policy = Policy(min_score=min_score, min_margin=min_margin)
     accepted = [
         (prediction, expected)
         for prediction, expected in zip(predictions, truth, strict=True)
@@ -244,8 +243,8 @@ def _threshold_metrics(
     ]
     correct = sum(prediction.label == expected for prediction, expected in accepted)
     return {
-        "min_score": min_score,
-        "min_margin": min_margin,
+        "min_score": policy.min_score,
+        "min_margin": policy.min_margin,
         "accepted_count": len(accepted),
         "accepted_correct": correct,
         "coverage": len(accepted) / len(truth),
@@ -275,27 +274,20 @@ def select_policy_thresholds(
     score_values = sorted(
         {
             0.0,
-            *(
-                prediction.score
-                for prediction in predictions
-                if math.isfinite(prediction.score) and 0.0 <= prediction.score <= 1.0
-            ),
+            *(prediction.score for prediction in predictions if math.isfinite(prediction.score)),
         }
     )
     margin_values = sorted(
         {
             0.0,
-            *(
-                prediction.margin
-                for prediction in predictions
-                if math.isfinite(prediction.margin) and 0.0 <= prediction.margin <= 1.0
-            ),
+            *(prediction.margin for prediction in predictions if math.isfinite(prediction.margin)),
         }
     )
     points: list[dict[str, Any]] = []
     for min_score in score_values:
         for min_margin in margin_values:
-            metrics = _threshold_metrics(predictions, truth, min_score, min_margin)
+            policy = Policy(min_score=min_score, min_margin=min_margin)
+            metrics = _threshold_metrics(predictions, truth, policy)
             if metrics["accepted_count"] > 0:
                 points.append(metrics)
     if not points:
@@ -422,9 +414,7 @@ def compare_calibration(
     for name, model in models.items():
         predictions = [model.predict(row.text) for row in rows]
         summary = calibration_summary(predictions, truth)
-        default_metrics = _threshold_metrics(
-            predictions, truth, default_policy.min_score, default_policy.min_margin
-        )
+        default_metrics = _threshold_metrics(predictions, truth, default_policy)
         selection = select_policy_thresholds(
             predictions,
             truth,
