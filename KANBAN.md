@@ -26,7 +26,6 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Trudność | Zależności | Zakres główny |
 |---|---|---|---|---|
-| WG-020 | [Lokalny daemon (`windup-gate serve`) i hook przed LLM](docs/tasks.md#wg-020--lokalny-daemon-windup-gate-serve-i-hook-przed-llm) | 🔴 Trudne | WG-019 | nowy `server.py` (localhost/socket), klient w `cli.py`, `docs/integration-hooks.md` |
 | WG-021 | [Lokalna telemetria i pętla prawdziwych danych](docs/tasks.md#wg-021--lokalna-telemetria-i-pętla-prawdziwych-danych) | 🟢 Łatwe | WG-019 | nowy `telemetry.py` (`data/private/logs.jsonl`), redakcja i eksport próbek do etykietowania |
 
 ## Backlog
@@ -39,7 +38,9 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-020 | Lokalny daemon (`windup-gate serve`) i hook przed LLM | Antigravity | Dodano `server.py` (stdlib, wyłącznie `127.0.0.1` lub Unix socket `0600` ze sprzątaniem, wątkowy serwer z blokadą `gate_lock`, limit rozmiaru body, `GET /health`, `POST /preflight`), `serialize_request`/`deserialize_decision` w `types.py`, podkomendę `serve` oraz klienta fail-open `preflight --socket/--url --timeout` w `cli.py` (z leniwymi importami ML w CLI). Dokumentacja hooka `UserPromptSubmit` i pomiary latencji w `docs/integration-hooks.md` (zimne CLI PyTorch p50 2285 ms vs ciepły daemon CLI `--socket` 97,9 ms / klient Python 1,44 ms). Sprawdzenia: 229 passed, 1 skipped (pokrycie 91,49%), `ruff`, `pyright`, `uv build` OK. |
 
 ## Gotowe
 

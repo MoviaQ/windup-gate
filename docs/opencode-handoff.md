@@ -112,7 +112,8 @@ interfejs powinno zaktualizować tę sekcję):
   względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, rejestr `SPECIALIST_FACTORIES`,
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
   (z walidacją etykiet specjalistów i polityki względem `router.labels`).
-- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--include-context-block]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
+- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--socket PATH | --url http://127.0.0.1:PORT] [--timeout SEC] [--include-context-block]`, `serve [--config gate.toml] [--host 127.0.0.1 --port 8765 | --socket PATH]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
+- `server.py`: lokalny daemon HTTP (wyłącznie `127.0.0.1` lub Unix domain socket `0600`, zero zewnętrznych zależności), endpointy `GET /health` i `POST /preflight`, klient fail-open `preflight_via_daemon()` (timeout/niedostępność zwraca jawny `fallback`, nigdy nie blokuje użytkownika). Instrukcja hooków i pomiary latencji: [docs/integration-hooks.md](integration-hooks.md).
 
 Niezmienniki do zachowania przy każdej zmianie:
 

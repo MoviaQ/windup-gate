@@ -3,7 +3,9 @@
 import argparse
 import json
 import re
+import signal
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +18,15 @@ from windup_gate.config import (
     load_config,
 )
 from windup_gate.data import DatasetError
-from windup_gate.evaluation import evaluate
-from windup_gate.specialists.intent import ModelError
+from windup_gate.server import (
+    DEFAULT_CLIENT_TIMEOUT,
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    DEFAULT_REQUEST_TIMEOUT,
+    create_server,
+    preflight_via_daemon,
+)
 from windup_gate.specialists.language import WindupLanguageSpecialist
-from windup_gate.training import train, train_calibrated
 from windup_gate.types import Decision, Request, serialize_decision
 
 _BACKTICK_RUN = re.compile(r"`+")
@@ -121,6 +128,8 @@ def _run_gate(
 
 
 def _cmd_train(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -> dict[str, Any]:
+    from windup_gate.training import train, train_calibrated
+
     if args.calibrated:
         folds = 5 if args.folds is None else args.folds
         return train_calibrated(args.data, args.output, seed=args.seed, folds=folds)
@@ -130,6 +139,8 @@ def _cmd_train(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
 
 
 def _cmd_evaluate(args: argparse.Namespace) -> dict[str, Any]:
+    from windup_gate.evaluation import evaluate
+
     output = evaluate(
         args.data,
         args.model,
@@ -145,29 +156,91 @@ def _cmd_evaluate(args: argparse.Namespace) -> dict[str, Any]:
     return output
 
 
-def _cmd_preflight(args: argparse.Namespace) -> dict[str, Any]:
+def _cmd_preflight(
+    args: argparse.Namespace, root_parser: argparse.ArgumentParser
+) -> dict[str, Any]:
     if args.workspace is not None and not args.workspace.is_dir():
         raise ValueError(f"Workspace directory does not exist: {args.workspace}")
-    base = load_config(args.config) if args.config else GateConfig()
-    router_model = args.model if args.model is not None else base.router_model
-    specialists = _apply_language_override(base.specialists, args.language_model)
-    config = GateConfig(
-        router_model=router_model,
-        policy_overrides=base.policy_overrides,
-        specialists=specialists,
-    )
+    daemon_socket = getattr(args, "socket", None)
+    daemon_url = getattr(args, "url", None)
+    if daemon_socket is not None and daemon_url is not None:
+        root_parser.error("Use either --socket or --url, not both")
+
     request = Request(
         text=args.text,
         target_text=args.target_text,
         requires_history=args.requires_history,
         workspace=args.workspace,
     )
-    decision = _run_gate(config, request, policy_overrides=_extract_policy_overrides(args))
+    if daemon_socket is not None or daemon_url is not None:
+        if (
+            args.config is not None
+            or args.model is not None
+            or args.language_model is not None
+            or _extract_policy_overrides(args)
+        ):
+            root_parser.error(
+                "Local config/model/policy flags cannot be combined with --socket or --url"
+            )
+        decision = preflight_via_daemon(
+            request,
+            url=daemon_url,
+            socket_path=daemon_socket,
+            timeout=args.timeout,
+        )
+        if decision.error:
+            print(f"Specialist '{decision.handler}' unavailable: {decision.error}", file=sys.stderr)
+    else:
+        base = load_config(args.config) if args.config else GateConfig()
+        router_model = args.model if args.model is not None else base.router_model
+        specialists = _apply_language_override(base.specialists, args.language_model)
+        config = GateConfig(
+            router_model=router_model,
+            policy_overrides=base.policy_overrides,
+            specialists=specialists,
+        )
+        decision = _run_gate(config, request, policy_overrides=_extract_policy_overrides(args))
     output = serialize_decision(decision)
     if getattr(args, "include_context_block", False):
         block = format_context_block(decision)
         output["context_block"] = block or None
     return output
+
+
+def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -> int:
+    if args.socket is not None and (args.host is not None or args.port is not None):
+        root_parser.error("Use either --socket or --host/--port, not both")
+    config = load_config(args.config) if args.config else GateConfig()
+    built = build_gate(config)
+    if built.router_error is not None:
+        print(f"Model unavailable: {built.router_error}", file=sys.stderr)
+    host = DEFAULT_HOST if args.host is None else args.host
+    port = DEFAULT_PORT if args.port is None else args.port
+    server = create_server(
+        built,
+        host=host,
+        port=port,
+        socket_path=args.socket,
+        request_timeout=args.request_timeout,
+    )
+    is_main_thread = threading.current_thread() is threading.main_thread()
+    previous_sigterm = signal.getsignal(signal.SIGTERM) if is_main_thread else None
+
+    def _stop_handler(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    if is_main_thread:
+        signal.signal(signal.SIGTERM, _stop_handler)
+    print(f"windup-gate daemon listening on {server.endpoint}", file=sys.stderr, flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if is_main_thread and previous_sigterm is not None:
+            signal.signal(signal.SIGTERM, previous_sigterm)
+        server.server_close()
+    return 0
 
 
 def _add_policy_flags(command: argparse.ArgumentParser) -> None:
@@ -226,9 +299,55 @@ def parser() -> argparse.ArgumentParser:
     )
     _add_policy_flags(preflight)
     preflight.add_argument(
+        "--socket",
+        type=Path,
+        default=None,
+        help="Send preflight request to a running local daemon Unix socket",
+    )
+    preflight.add_argument(
+        "--url",
+        default=None,
+        help="Send preflight request to a running local daemon URL (http://127.0.0.1:PORT)",
+    )
+    preflight.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"Daemon request timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT})",
+    )
+    preflight.add_argument(
         "--include-context-block",
         action="store_true",
         help="Include collision-proof 'context_block' field in JSON output for enrich routes",
+    )
+
+    serve = commands.add_parser(
+        "serve",
+        help="Run a local loopback/Unix-socket daemon keeping router and specialists warm",
+    )
+    serve.add_argument("--config", type=Path, default=None, help="Path to gate.toml")
+    serve.add_argument(
+        "--host",
+        default=None,
+        help=f"Loopback host only (default: {DEFAULT_HOST})",
+    )
+    serve.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=f"Local TCP port (default: {DEFAULT_PORT})",
+    )
+    serve.add_argument(
+        "--socket",
+        type=Path,
+        default=None,
+        help="Unix domain socket path (alternative to --host/--port)",
+    )
+    serve.add_argument(
+        "--request-timeout",
+        type=float,
+        default=DEFAULT_REQUEST_TIMEOUT,
+        help=f"Per-request socket timeout in seconds (default: {DEFAULT_REQUEST_TIMEOUT})",
     )
 
     report = commands.add_parser("evaluate", help="Evaluate held-out intent classification")
@@ -250,13 +369,15 @@ def main(argv: list[str] | None = None) -> int:
     root_parser = parser()
     args = root_parser.parse_args(argv)
     try:
+        if args.command == "serve":
+            return _cmd_serve(args, root_parser)
         if args.command == "train":
             output = _cmd_train(args, root_parser)
         elif args.command == "evaluate":
             output = _cmd_evaluate(args)
         else:
-            output = _cmd_preflight(args)
-    except (ConfigError, DatasetError, ModelError, OSError, ValueError) as exc:
+            output = _cmd_preflight(args, root_parser)
+    except (ConfigError, DatasetError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))

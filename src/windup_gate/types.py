@@ -1,6 +1,7 @@
 """Small, serializable contracts shared by routers, specialists, and consumers."""
 
 import math
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -147,6 +148,124 @@ def _json_ready(value: Any) -> Any:
     return value
 
 
+def serialize_request(request: Request) -> dict[str, Any]:
+    """Convert a Request (including Path fields) into a JSON-serializable dict."""
+    return _json_ready(asdict(request))
+
+
 def serialize_decision(decision: Decision) -> dict[str, Any]:
     """Convert a Decision (including Path fields) into a JSON-serializable dict."""
     return _json_ready(asdict(decision))
+
+
+def _require_optional_int(field_name: str, value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field_name} must be an integer or null")
+    return value
+
+
+def _require_number(field_name: str, value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field_name} must be a number")
+    return float(value)
+
+
+_ROUTES: dict[str, Route] = {
+    "local": "local",
+    "enrich": "enrich",
+    "assist": "assist",
+    "fallback": "fallback",
+}
+_CONTEXT_KINDS: dict[str, ContextKind] = {
+    "file_slice": "file_slice",
+    "file_path": "file_path",
+    "tool_hint": "tool_hint",
+    "note": "note",
+}
+
+
+def deserialize_decision(payload: Mapping[str, Any], request: Request) -> Decision:
+    """Reconstruct and validate a Decision from daemon JSON, keeping original Request."""
+    if not isinstance(payload, Mapping):
+        raise ValueError("Decision payload must be a JSON object")
+    raw_route = payload.get("route")
+    route = _ROUTES.get(raw_route) if isinstance(raw_route, str) else None
+    if route is None:
+        raise ValueError(f"Invalid route: {raw_route!r}")
+    reason = payload.get("reason")
+    if not isinstance(reason, str) or not reason:
+        raise ValueError("Decision reason must be a nonempty string")
+    handler = payload.get("handler")
+    if handler is not None and not isinstance(handler, str):
+        raise ValueError("Decision handler must be a string or null")
+    completed = payload.get("completed", False)
+    if not isinstance(completed, bool):
+        raise ValueError("Decision completed must be a boolean")
+    error = payload.get("error")
+    if error is not None and not isinstance(error, str):
+        raise ValueError("Decision error must be a string or null")
+    result = payload.get("result")
+    if result is not None and not isinstance(result, dict):
+        raise ValueError("Decision result must be an object or null")
+
+    raw_pred = payload.get("prediction")
+    prediction: Prediction | None = None
+    if raw_pred is not None:
+        if not isinstance(raw_pred, Mapping):
+            raise ValueError("Decision prediction must be an object or null")
+        raw_scores = raw_pred.get("scores")
+        if not isinstance(raw_scores, Mapping) or any(
+            not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float))
+            for k, v in raw_scores.items()
+        ):
+            raise ValueError("Prediction scores must map strings to numbers")
+        has_features = raw_pred.get("has_features", True)
+        if not isinstance(has_features, bool):
+            raise ValueError("Prediction has_features must be a boolean")
+        prediction = Prediction(
+            label=str(raw_pred["label"]),
+            score=_require_number("prediction.score", raw_pred["score"]),
+            margin=_require_number("prediction.margin", raw_pred["margin"]),
+            model_version=str(raw_pred["model_version"]),
+            scores={k: float(v) for k, v in raw_scores.items()},
+            has_features=has_features,
+            score_kind=str(raw_pred.get("score_kind", "uncalibrated_probability")),
+        )
+
+    raw_context = payload.get("context", [])
+    if not isinstance(raw_context, list):
+        raise ValueError("Decision context must be a list")
+    context_items: list[ContextItem] = []
+    for item in raw_context:
+        if not isinstance(item, Mapping):
+            raise ValueError("Each context item must be an object")
+        raw_kind = item.get("kind")
+        kind = _CONTEXT_KINDS.get(raw_kind) if isinstance(raw_kind, str) else None
+        if kind is None:
+            raise ValueError(f"Invalid context item kind: {raw_kind!r}")
+        raw_score = item.get("score")
+        context_items.append(
+            ContextItem(
+                kind=kind,
+                source=str(item["source"]),
+                path=None if item.get("path") is None else str(item["path"]),
+                start_line=_require_optional_int("context.start_line", item.get("start_line")),
+                end_line=_require_optional_int("context.end_line", item.get("end_line")),
+                content=str(item.get("content", "")),
+                score=None if raw_score is None else _require_number("context.score", raw_score),
+            )
+        )
+
+    return Decision(
+        request=request,
+        route=route,
+        reason=reason,
+        handler=handler,
+        prediction=prediction,
+        completed=completed,
+        result=dict(result) if result is not None else None,
+        context=tuple(context_items),
+        error=error,
+    )
