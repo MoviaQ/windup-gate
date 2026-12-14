@@ -76,6 +76,27 @@ class SpecialistOutcome:
     context: tuple[ContextItem, ...] = ()
     latency_ms: float | None = None
 
+    def __post_init__(self) -> None:
+        if not self.specialist.strip():
+            raise ValueError("SpecialistOutcome.specialist must be nonempty")
+        if not self.reason.strip():
+            raise ValueError("SpecialistOutcome.reason must be nonempty")
+        if self.latency_ms is not None and (
+            isinstance(self.latency_ms, bool)
+            or not math.isfinite(self.latency_ms)
+            or self.latency_ms < 0
+        ):
+            raise ValueError("SpecialistOutcome.latency_ms must be finite and nonnegative")
+        if not self.accepted:
+            if self.payload or self.context:
+                raise ValueError("Rejected SpecialistOutcome must not carry payload or context")
+            return
+        if self.mode == "solve":
+            if not self.payload or self.context:
+                raise ValueError("Accepted solve outcome requires nonempty payload and no context")
+        elif not self.context or self.payload:
+            raise ValueError("Accepted enrich outcome requires nonempty context and no payload")
+
 
 @dataclass(frozen=True)
 class LanguagePrediction:

@@ -133,37 +133,24 @@ class WindupLanguageSpecialist:
         )
 
     def run(self, request: Request) -> SpecialistOutcome:
-        ineligible = self.can_handle(request)
-        if ineligible is not None:
-            raise LanguageInputError(ineligible)
-        assert request.target_text is not None
+        target = request.target_text
+        if not target or not target.strip():
+            raise LanguageInputError("missing_target_text")
         start = time.perf_counter()
-        prediction = self.predict(request.target_text)
+        prediction = self.predict(target)
         latency_ms = (time.perf_counter() - start) * 1000
         if not prediction.calibrated:
-            return SpecialistOutcome(
-                specialist=self.name,
-                mode=self.mode,
-                accepted=False,
-                reason="language_uncalibrated",
-                model_version=prediction.model_version,
-                latency_ms=latency_ms,
-            )
-        if prediction.uncertain or prediction.language == "und":
-            return SpecialistOutcome(
-                specialist=self.name,
-                mode=self.mode,
-                accepted=False,
-                reason="language_uncertain",
-                model_version=prediction.model_version,
-                latency_ms=latency_ms,
-            )
+            accepted, reason, payload = False, "language_uncalibrated", {}
+        elif prediction.uncertain or prediction.language == "und":
+            accepted, reason, payload = False, "language_uncertain", {}
+        else:
+            accepted, reason, payload = True, "language_identified", asdict(prediction)
         return SpecialistOutcome(
             specialist=self.name,
             mode=self.mode,
-            accepted=True,
-            reason="language_identified",
+            accepted=accepted,
+            reason=reason,
             model_version=prediction.model_version,
-            payload=asdict(prediction),
+            payload=payload,
             latency_ms=latency_ms,
         )

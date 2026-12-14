@@ -43,7 +43,7 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
-| WG-017 | Nowy kontrakt v2 i rejestr specjalistów (solve + enrich) | Antigravity | Kontrakt v2 w `types.py` (`ContextItem`, `SpecialistOutcome`, `Request.workspace/extra`, `Decision.result: dict \| None`, `Decision.context`, `serialize_decision`), `LocalSpecialist` + wyjątki w `specialists/base.py`, `Gate` z wymiennym `Router` i rejestrem `specialists` bez hardcodu języka, `Policy` z osobnymi progami `solve`/`enrich` i budżetem kontekstu, migracja `WindupLanguageSpecialist`, keyword args w `cli.py`, aktualizacja `docs/opencode-handoff.md`. Testy: 159 passed, 1 skipped (93,71% pokrycia) + 38 passed z rzeczywistymi lokalnymi wagami `windup-language-recog`, `ruff`, `pyright`, `uv build` OK. |
+| WG-017 | Nowy kontrakt v2 i rejestr specjalistów (solve + enrich) | Antigravity | Kontrakt v2 w `types.py` (`ContextItem`, `SpecialistOutcome`, `Request.workspace/extra`, `Decision.result: dict \| None`, `Decision.context`, `serialize_decision`), `LocalSpecialist` + wyjątki w `specialists/base.py`, `Gate` z wymiennym `Router` i rejestrem `specialists` bez hardcodu języka, `Policy` z osobnymi progami `solve`/`enrich` (z niezmiennikiem `enrich <= solve`) i budżetem kontekstu, migracja `WindupLanguageSpecialist`, keyword args w `cli.py`, aktualizacja `docs/opencode-handoff.md`. Testy: 162 passed, 1 skipped (93,93% pokrycia) + 38 passed z rzeczywistymi lokalnymi wagami `windup-language-recog`, `ruff`, `pyright`, `uv build` OK. |
 
 ## Gotowe
 

@@ -8,7 +8,25 @@ from windup_gate.specialists.base import (
     SpecialistInputError,
     SpecialistRuntimeError,
 )
-from windup_gate.types import Decision, Request, Router
+from windup_gate.types import Decision, Prediction, Request, Router, SpecialistOutcome
+
+
+def _specialist_fallback(
+    request: Request,
+    prediction: Prediction,
+    specialist: LocalSpecialist,
+    reason: str,
+    *,
+    error: str | None = None,
+) -> Decision:
+    return Decision(
+        request,
+        "fallback",
+        reason,
+        handler=specialist.name,
+        prediction=prediction,
+        error=error,
+    )
 
 
 class Gate:
@@ -19,23 +37,93 @@ class Gate:
         *,
         specialists: Mapping[str, LocalSpecialist] | None = None,
     ):
+        """Initialize Gate with a swappable router and intent-label specialist registry.
+
+        ``specialists`` maps router intent labels (e.g. ``"detect_language"``) to
+        ``LocalSpecialist`` instances.
+        """
         self.router = router
         self.policy = policy or Policy()
         self.specialists: dict[str, LocalSpecialist] = (
             dict(specialists) if specialists is not None else {}
         )
 
-    def analyze(self, request: Request) -> Decision:
+    def _precheck(self, request: Request) -> str | None:
         if not request.text.strip():
-            return Decision(request, "fallback", "empty_input")
+            return "empty_input"
         if len(request.text) > self.policy.max_chars:
-            return Decision(request, "fallback", "input_too_long")
+            return "input_too_long"
         if request.target_text is not None and len(request.target_text) > self.policy.max_chars:
-            return Decision(request, "fallback", "target_too_long")
+            return "target_too_long"
         if request.requires_history:
-            return Decision(request, "fallback", "history_required")
+            return "history_required"
         if self.router is None:
-            return Decision(request, "fallback", "intent_model_unavailable")
+            return "intent_model_unavailable"
+        return None
+
+    def _outcome_to_decision(
+        self,
+        request: Request,
+        prediction: Prediction,
+        specialist: LocalSpecialist,
+        outcome: SpecialistOutcome,
+    ) -> Decision:
+        if outcome.specialist != specialist.name or outcome.mode != specialist.mode:
+            return _specialist_fallback(
+                request,
+                prediction,
+                specialist,
+                "specialist_unavailable",
+                error=(
+                    f"Specialist {specialist.name!r} returned inconsistent outcome "
+                    f"({outcome.specialist!r}, mode={outcome.mode!r})"
+                ),
+            )
+        if not outcome.accepted:
+            return _specialist_fallback(request, prediction, specialist, outcome.reason)
+        if outcome.mode == "solve":
+            return Decision(
+                request,
+                "local",
+                outcome.reason,
+                handler=specialist.name,
+                prediction=prediction,
+                completed=True,
+                result=dict(outcome.payload),
+            )
+        budget_reason = self.policy.context_rejection_reason(outcome.context)
+        if budget_reason:
+            return _specialist_fallback(request, prediction, specialist, budget_reason)
+        return Decision(
+            request,
+            "enrich",
+            outcome.reason,
+            handler=specialist.name,
+            prediction=prediction,
+            completed=False,
+            context=outcome.context,
+        )
+
+    def _run_specialist(
+        self, request: Request, prediction: Prediction, specialist: LocalSpecialist
+    ) -> Decision:
+        try:
+            ineligible = specialist.can_handle(request)
+            if ineligible:
+                return _specialist_fallback(request, prediction, specialist, ineligible)
+            outcome = specialist.run(request)
+        except SpecialistInputError as exc:
+            return _specialist_fallback(request, prediction, specialist, str(exc))
+        except (SpecialistRuntimeError, ValueError) as exc:
+            return _specialist_fallback(
+                request, prediction, specialist, "specialist_unavailable", error=str(exc)
+            )
+        return self._outcome_to_decision(request, prediction, specialist, outcome)
+
+    def analyze(self, request: Request) -> Decision:
+        precheck_reason = self._precheck(request)
+        if precheck_reason is not None or self.router is None:
+            return Decision(request, "fallback", precheck_reason or "intent_model_unavailable")
 
         prediction = self.router.predict(request.text)
         specialist = self.specialists.get(prediction.label)
@@ -51,90 +139,4 @@ class Gate:
                 handler=prediction.label,
                 prediction=prediction,
             )
-
-        ineligible = specialist.can_handle(request)
-        if ineligible:
-            return Decision(
-                request,
-                "fallback",
-                ineligible,
-                handler=specialist.name,
-                prediction=prediction,
-            )
-
-        try:
-            outcome = specialist.run(request)
-        except SpecialistInputError as exc:
-            return Decision(
-                request,
-                "fallback",
-                str(exc),
-                handler=specialist.name,
-                prediction=prediction,
-            )
-        except SpecialistRuntimeError as exc:
-            return Decision(
-                request,
-                "fallback",
-                "specialist_unavailable",
-                handler=specialist.name,
-                prediction=prediction,
-                error=str(exc),
-            )
-
-        if outcome.mode != specialist.mode:
-            return Decision(
-                request,
-                "fallback",
-                "specialist_unavailable",
-                handler=specialist.name,
-                prediction=prediction,
-                error=(
-                    f"Specialist {specialist.name!r} returned mode {outcome.mode!r}, "
-                    f"expected {specialist.mode!r}"
-                ),
-            )
-        if not outcome.accepted:
-            return Decision(
-                request,
-                "fallback",
-                outcome.reason,
-                handler=specialist.name,
-                prediction=prediction,
-            )
-        if outcome.mode == "solve":
-            return Decision(
-                request,
-                "local",
-                outcome.reason,
-                handler=specialist.name,
-                prediction=prediction,
-                completed=True,
-                result=dict(outcome.payload),
-            )
-        if not outcome.context:
-            return Decision(
-                request,
-                "fallback",
-                "empty_context",
-                handler=specialist.name,
-                prediction=prediction,
-            )
-        budget_reason = self.policy.context_rejection_reason(outcome.context)
-        if budget_reason:
-            return Decision(
-                request,
-                "fallback",
-                budget_reason,
-                handler=specialist.name,
-                prediction=prediction,
-            )
-        return Decision(
-            request,
-            "enrich",
-            outcome.reason,
-            handler=specialist.name,
-            prediction=prediction,
-            completed=False,
-            context=outcome.context,
-        )
+        return self._run_specialist(request, prediction, specialist)

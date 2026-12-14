@@ -40,6 +40,8 @@ class StubEnrichSpecialist:
         reason: str = "context_ready",
         error: Exception | None = None,
         outcome_mode: SpecialistMode = "enrich",
+        outcome_specialist: str | None = None,
+        outcome_payload: dict[str, Any] | None = None,
     ):
         self.items = (
             (
@@ -60,6 +62,8 @@ class StubEnrichSpecialist:
         self.reason = reason
         self.error = error
         self.outcome_mode: SpecialistMode = outcome_mode
+        self.outcome_specialist = outcome_specialist or self.name
+        self.outcome_payload = outcome_payload if outcome_payload is not None else {}
         self.calls: list[Request] = []
 
     def can_handle(self, request: Request) -> str | None:
@@ -72,11 +76,12 @@ class StubEnrichSpecialist:
         if self.error is not None:
             raise self.error
         return SpecialistOutcome(
-            specialist=self.name,
+            specialist=self.outcome_specialist,
             mode=self.outcome_mode,
             accepted=self.accepted,
             reason=self.reason,
             model_version="stub-enrich-v1",
+            payload=self.outcome_payload if self.accepted else {},
             context=self.items if self.accepted else (),
             latency_ms=1.2,
         )
@@ -177,6 +182,8 @@ def test_unregistered_handler_routes_to_assist_not_local():
         {"min_margin": 1.1},
         {"enrich_min_score": -0.1},
         {"enrich_min_margin": 1.2},
+        {"min_score": 0.5, "enrich_min_score": 0.7},
+        {"min_margin": 0.1, "enrich_min_margin": 0.2},
         {"max_chars": 0},
         {"max_chars": True},
         {"max_context_chars": 0},
@@ -186,6 +193,12 @@ def test_unregistered_handler_routes_to_assist_not_local():
 def test_rejects_invalid_policy_configuration(kwargs):
     with pytest.raises(ValueError):
         Policy(**kwargs)
+
+
+def test_policy_clamps_default_enrich_thresholds_to_solve_thresholds():
+    policy = Policy(min_score=0.3, min_margin=0.05)
+    assert policy.enrich_min_score == 0.3
+    assert policy.enrich_min_margin == 0.05
 
 
 def test_score_threshold_boundary_is_inclusive():
@@ -242,13 +255,28 @@ def test_enrich_specialist_errors_empty_context_and_mode_mismatch(tmp_path):
     empty_ctx = StubEnrichSpecialist(items=())
     decision = Gate(StubRouter("code_help"), specialists={"code_help": empty_ctx}).analyze(req)
     assert decision.route == "fallback"
-    assert decision.reason == "empty_context"
+    assert decision.reason == "specialist_unavailable"
+    assert decision.error is not None
 
-    wrong_mode = StubEnrichSpecialist(outcome_mode="solve")
+    wrong_mode = StubEnrichSpecialist(outcome_mode="solve", items=(), outcome_payload={"ok": True})
     decision = Gate(StubRouter("code_help"), specialists={"code_help": wrong_mode}).analyze(req)
     assert decision.route == "fallback"
     assert decision.reason == "specialist_unavailable"
     assert decision.error is not None and "mode" in decision.error
+
+    wrong_name = StubEnrichSpecialist(outcome_specialist="other_specialist")
+    decision = Gate(StubRouter("code_help"), specialists={"code_help": wrong_name}).analyze(req)
+    assert decision.route == "fallback"
+    assert decision.reason == "specialist_unavailable"
+    assert decision.error is not None and "other_specialist" in decision.error
+
+    empty_solve = StubSolveSpecialist(payload={})
+    decision = Gate(
+        StubRouter("detect_language"), specialists={"detect_language": empty_solve}
+    ).analyze(Request("Jaki to język?", target_text="Bonjour"))
+    assert decision.route == "fallback"
+    assert decision.reason == "specialist_unavailable"
+    assert decision.completed is False
 
 
 def test_enrich_respects_context_budget_limits(tmp_path):
@@ -349,6 +377,26 @@ def test_decision_and_context_item_invariants_and_path_serialization(tmp_path):
         ContextItem(kind="file_slice", source="s", start_line=10, end_line=5)
     with pytest.raises(ValueError):
         ContextItem(kind="note", source="s", score=math.nan)
+
+    item = ContextItem(kind="note", source="s", content="hello")
+    with pytest.raises(ValueError):
+        SpecialistOutcome("", "solve", True, "ok", "v1", payload={"a": 1})
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "solve", True, "   ", "v1", payload={"a": 1})
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "solve", True, "ok", "v1", payload={"a": 1}, latency_ms=-1.0)
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "solve", True, "ok", "v1")
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "solve", True, "ok", "v1", payload={"a": 1}, context=(item,))
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "enrich", True, "ok", "v1")
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "enrich", True, "ok", "v1", payload={"a": 1}, context=(item,))
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "solve", False, "abstain", "v1", payload={"a": 1})
+    with pytest.raises(ValueError):
+        SpecialistOutcome("s", "enrich", False, "abstain", "v1", context=(item,))
 
     gate = Gate(StubRouter("code_help"), specialists={"code_help": StubEnrichSpecialist()})
     decision = gate.analyze(req)
