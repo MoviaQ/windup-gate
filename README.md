@@ -63,11 +63,14 @@ model = "../language-recognition/public/windup-language-recog/model.pt"
 ```
 
 ```bash
-.venv/bin/windup-gate preflight 'Znajdź błąd w tym kodzie' --workspace . --config gate.toml
-.venv/bin/windup-gate preflight 'Znajdź błąd w tym kodzie' --workspace . --config gate.toml --format context
+.venv/bin/windup-gate preflight 'Jaki to język?' --target-text 'Bonjour tout le monde' --config gate.toml
+.venv/bin/windup-gate preflight 'Znajdź błąd w tym kodzie' --workspace . --config gate.toml --include-context-block
 ```
 
-Ścieżki względne w `gate.toml` są rozwiązywane względem katalogu pliku konfiguracyjnego.
+Ścieżki względne w `gate.toml` są rozwiązywane względem katalogu pliku konfiguracyjnego
+(przy uruchomieniu bez `--config` ścieżka `--model` jest względna względem bieżącego katalogu).
+Pole `context_block` (dodawane przy `--include-context-block`) wypełnia się dla specjalistów
+trybu `enrich` (np. planowanego `anna-grep` z WG-022); dla pozostałych tras wynosi `null`.
 Komenda `analyze` pozostaje dostępna dla kompatybilności z v1. Brak modelu zwraca jawny fallback
 oraz komunikat na stderr.
 

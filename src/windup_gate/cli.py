@@ -1,30 +1,53 @@
-"""CLI output is JSON on stdout (or context block for preflight); errors go to stderr."""
+"""CLI output is pure JSON on stdout; operational errors go to stderr."""
 
 import argparse
 import json
+import re
 import sys
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from windup_gate.config import ConfigError, GateConfig, SpecialistConfig, build_gate, load_config
+from windup_gate.config import (
+    DEFAULT_ROUTER_MODEL,
+    ConfigError,
+    GateConfig,
+    SpecialistConfig,
+    build_gate,
+    load_config,
+)
 from windup_gate.data import DatasetError
 from windup_gate.evaluation import evaluate
-from windup_gate.policy import Policy
 from windup_gate.specialists.intent import ModelError
+from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.training import train, train_calibrated
 from windup_gate.types import Decision, Request, serialize_decision
 
+_BACKTICK_RUN = re.compile(r"`+")
+_POLICY_FLAG_SPECS: tuple[tuple[str, str, type[float] | type[int]], ...] = (
+    ("--min-score", "min_score", float),
+    ("--min-margin", "min_margin", float),
+    ("--enrich-min-score", "enrich_min_score", float),
+    ("--enrich-min-margin", "enrich_min_margin", float),
+    ("--max-chars", "max_chars", int),
+    ("--max-context-chars", "max_context_chars", int),
+    ("--max-context-items", "max_context_items", int),
+)
+
+
+def _sanitize_header_field(value: str) -> str:
+    return " ".join(value.replace("\r", " ").replace("\n", " ").split())
+
 
 def format_context_block(decision: Decision) -> str:
-    """Format an enrich decision's context items for prompt injection."""
+    """Format an enrich decision's context items inside a collision-proof fence."""
     if decision.route != "enrich" or not decision.context:
         return ""
-    lines = ["[windup-gate context]"]
+    body_lines: list[str] = []
     for item in decision.context:
-        header = f"- ({item.kind}, source={item.source}"
+        source = _sanitize_header_field(item.source)
+        header = f"- ({item.kind}, source={source}"
         if item.path:
-            location = item.path
+            location = _sanitize_header_field(item.path)
             if item.start_line is not None:
                 end = item.end_line if item.end_line is not None else item.start_line
                 location = f"{location}:{item.start_line}-{end}"
@@ -32,62 +55,124 @@ def format_context_block(decision: Decision) -> str:
         if item.score is not None:
             header += f", score={item.score:.3f}"
         header += ")"
-        lines.append(header)
+        body_lines.append(header)
         if item.content:
-            lines.append(item.content)
-    lines.append("[/windup-gate context]")
-    return "\n".join(lines)
+            body_lines.append(item.content)
+    body = "\n".join(body_lines)
+    longest_run = max((len(match.group(0)) for match in _BACKTICK_RUN.finditer(body)), default=0)
+    fence = "`" * max(3, longest_run + 1)
+    return f"{fence}windup-gate-context\n{body}\n{fence}"
 
 
-def _report_decision_error(decision: Decision) -> None:
-    if decision.error:
-        handler = decision.handler or "specialist"
-        print(f"Specialist '{handler}' unavailable: {decision.error}", file=sys.stderr)
-
-
-def _policy_with_overrides(base: Policy, args: argparse.Namespace) -> Policy:
+def _extract_policy_overrides(args: argparse.Namespace) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
-    for key in (
-        "min_score",
-        "min_margin",
-        "enrich_min_score",
-        "enrich_min_margin",
-        "max_chars",
-        "max_context_chars",
-        "max_context_items",
-    ):
-        value = getattr(args, key, None)
+    for _, attr, _ in _POLICY_FLAG_SPECS:
+        value = getattr(args, attr, None)
         if value is not None:
-            overrides[key] = value
-    if not overrides:
-        return base
-    for solve_key, enrich_key in (
-        ("min_score", "enrich_min_score"),
-        ("min_margin", "enrich_min_margin"),
-    ):
-        if solve_key in overrides and enrich_key not in overrides:
-            base_enrich = getattr(base, enrich_key)
-            if base_enrich is not None and base_enrich > overrides[solve_key]:
-                overrides[enrich_key] = overrides[solve_key]
-    return replace(base, **overrides)
+            overrides[attr] = value
+    return overrides
 
 
-def _config_for_preflight(args: argparse.Namespace) -> GateConfig:
-    base = load_config(args.config) if args.config else GateConfig()
-    router_model = args.model if args.model is not None else base.router_model
-    policy = _policy_with_overrides(base.policy, args)
-    specialists = list(base.specialists)
-    if args.language_model is not None:
-        specialists = [spec for spec in specialists if spec.label != "detect_language"]
-        specialists.append(
+def _apply_language_override(
+    specialists: tuple[SpecialistConfig, ...], language_model: Path | None
+) -> tuple[SpecialistConfig, ...]:
+    if language_model is None:
+        return specialists
+    updated: list[SpecialistConfig] = []
+    matched = False
+    for spec in specialists:
+        if spec.kind == "windup_language":
+            matched = True
+            updated.append(
+                SpecialistConfig(
+                    label=spec.label,
+                    kind=spec.kind,
+                    enabled=spec.enabled,
+                    model=language_model,
+                )
+            )
+        else:
+            updated.append(spec)
+    if not matched:
+        updated.append(
             SpecialistConfig(
-                label="detect_language",
+                label=WindupLanguageSpecialist.name,
                 kind="windup_language",
                 enabled=True,
-                model=args.language_model,
+                model=language_model,
             )
         )
-    return GateConfig(router_model=router_model, policy=policy, specialists=tuple(specialists))
+    return tuple(updated)
+
+
+def _run_gate(
+    config: GateConfig,
+    request: Request,
+    *,
+    policy_overrides: dict[str, Any] | None = None,
+) -> Decision:
+    built = build_gate(config, policy_overrides=policy_overrides)
+    if built.router_error is not None:
+        print(f"Model unavailable: {built.router_error}", file=sys.stderr)
+    decision = built.gate.analyze(request)
+    if decision.error:
+        print(f"Specialist '{decision.handler}' unavailable: {decision.error}", file=sys.stderr)
+    return decision
+
+
+def _cmd_train(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -> dict[str, Any]:
+    if args.calibrated:
+        folds = 5 if args.folds is None else args.folds
+        return train_calibrated(args.data, args.output, seed=args.seed, folds=folds)
+    if args.folds is not None:
+        root_parser.error("--folds requires --calibrated")
+    return train(args.data, args.output, seed=args.seed)
+
+
+def _cmd_evaluate(args: argparse.Namespace) -> dict[str, Any]:
+    output = evaluate(
+        args.data,
+        args.model,
+        split=args.split,
+        min_score=args.min_score,
+        min_margin=args.min_margin,
+    )
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(
+            json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    return output
+
+
+def _cmd_preflight(args: argparse.Namespace) -> dict[str, Any]:
+    if args.workspace is not None and not args.workspace.is_dir():
+        raise ValueError(f"Workspace directory does not exist: {args.workspace}")
+    base = load_config(args.config) if args.config else GateConfig()
+    router_model = args.model if args.model is not None else base.router_model
+    specialists = _apply_language_override(base.specialists, args.language_model)
+    config = GateConfig(
+        router_model=router_model,
+        policy_overrides=base.policy_overrides,
+        specialists=specialists,
+    )
+    request = Request(
+        text=args.text,
+        target_text=args.target_text,
+        requires_history=args.requires_history,
+        workspace=args.workspace,
+    )
+    decision = _run_gate(config, request, policy_overrides=_extract_policy_overrides(args))
+    output = serialize_decision(decision)
+    if getattr(args, "include_context_block", False):
+        block = format_context_block(decision)
+        output["context_block"] = block or None
+    return output
+
+
+def _add_policy_flags(command: argparse.ArgumentParser) -> None:
+    for flag, _, value_type in _POLICY_FLAG_SPECS:
+        command.add_argument(flag, type=value_type, default=None)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -96,7 +181,7 @@ def parser() -> argparse.ArgumentParser:
 
     fit = commands.add_parser("train", help="Train on the train JSONL split only")
     fit.add_argument("--data", type=Path, default=Path("data/demo"))
-    fit.add_argument("--output", type=Path, default=Path("models/intent.joblib"))
+    fit.add_argument("--output", type=Path, default=DEFAULT_ROUTER_MODEL)
     fit.add_argument("--seed", type=int, default=42)
     fit.add_argument(
         "--calibrated",
@@ -114,14 +199,17 @@ def parser() -> argparse.ArgumentParser:
         "analyze", help="Return a routing decision without calling an LLM"
     )
     analyze.add_argument("text")
-    analyze.add_argument("--target-text")
+    analyze.add_argument("--target-text", default=None)
     analyze.add_argument("--requires-history", action="store_true")
-    analyze.add_argument("--max-chars", type=int, default=20_000)
+    analyze.add_argument("--model", type=Path, default=DEFAULT_ROUTER_MODEL)
     analyze.add_argument(
         "--language-model",
         type=Path,
+        default=None,
         help="Trusted local Wind-Up language weights; upstream source must be on PYTHONPATH",
     )
+    _add_policy_flags(analyze)
+    analyze.set_defaults(config=None, workspace=None, include_context_block=False)
 
     preflight = commands.add_parser(
         "preflight",
@@ -136,121 +224,38 @@ def parser() -> argparse.ArgumentParser:
     preflight.add_argument(
         "--language-model", type=Path, default=None, help="Override local language weights path"
     )
-    preflight.add_argument("--min-score", type=float, default=None)
-    preflight.add_argument("--min-margin", type=float, default=None)
-    preflight.add_argument("--enrich-min-score", type=float, default=None)
-    preflight.add_argument("--enrich-min-margin", type=float, default=None)
-    preflight.add_argument("--max-chars", type=int, default=None)
-    preflight.add_argument("--max-context-chars", type=int, default=None)
-    preflight.add_argument("--max-context-items", type=int, default=None)
+    _add_policy_flags(preflight)
     preflight.add_argument(
         "--include-context-block",
         action="store_true",
-        help="Include formatted 'context_block' field in JSON output",
-    )
-    preflight.add_argument(
-        "--format",
-        choices=("json", "context"),
-        default="json",
-        help="Output pure decision JSON (default) or only the formatted context block",
+        help="Include collision-proof 'context_block' field in JSON output for enrich routes",
     )
 
     report = commands.add_parser("evaluate", help="Evaluate held-out intent classification")
     report.add_argument("--data", type=Path, default=Path("data/demo"))
     report.add_argument("--split", choices=("validation", "test"), default="validation")
     report.add_argument("--output", type=Path)
-    for command in (analyze, report):
-        command.add_argument(
-            "--model",
-            type=Path,
-            default=Path("models/intent.joblib"),
-            help="Trusted local joblib artifact only",
-        )
-        command.add_argument("--min-score", type=float, default=0.6)
-        command.add_argument("--min-margin", type=float, default=0.15)
+    report.add_argument(
+        "--model",
+        type=Path,
+        default=DEFAULT_ROUTER_MODEL,
+        help="Trusted local joblib artifact only",
+    )
+    report.add_argument("--min-score", type=float, default=0.6)
+    report.add_argument("--min-margin", type=float, default=0.15)
     return root
 
 
-def _run_gate_command(config: GateConfig, request: Request) -> Decision:
-    gate, router_error = build_gate(config)
-    if router_error is not None:
-        print(f"Model unavailable: {router_error}", file=sys.stderr)
-    decision = gate.analyze(request)
-    _report_decision_error(decision)
-    return decision
-
-
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    root_parser = parser()
+    args = root_parser.parse_args(argv)
     try:
         if args.command == "train":
-            if args.calibrated:
-                folds = 5 if args.folds is None else args.folds
-                output: Any = train_calibrated(args.data, args.output, seed=args.seed, folds=folds)
-            else:
-                if args.folds is not None:
-                    raise ValueError("--folds can only be used with --calibrated")
-                output = train(args.data, args.output, seed=args.seed)
+            output = _cmd_train(args, root_parser)
         elif args.command == "evaluate":
-            output = evaluate(
-                args.data,
-                args.model,
-                split=args.split,
-                min_score=args.min_score,
-                min_margin=args.min_margin,
-            )
-            if args.output:
-                args.output.parent.mkdir(parents=True, exist_ok=True)
-                args.output.write_text(
-                    json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-                )
-        elif args.command == "preflight":
-            config = _config_for_preflight(args)
-            request = Request(
-                text=args.text,
-                target_text=args.target_text,
-                requires_history=args.requires_history,
-                workspace=args.workspace,
-            )
-            decision = _run_gate_command(config, request)
-            if args.format == "context":
-                block = format_context_block(decision)
-                if block:
-                    print(block)
-                return 0
-            output = serialize_decision(decision)
-            if args.include_context_block:
-                block = format_context_block(decision)
-                output["context_block"] = block or None
+            output = _cmd_evaluate(args)
         else:
-            specialists = (
-                (
-                    SpecialistConfig(
-                        label="detect_language",
-                        kind="windup_language",
-                        enabled=True,
-                        model=args.language_model,
-                    ),
-                )
-                if args.language_model
-                else ()
-            )
-            config = GateConfig(
-                router_model=args.model,
-                policy=Policy(
-                    min_score=args.min_score,
-                    min_margin=args.min_margin,
-                    max_chars=args.max_chars,
-                ),
-                specialists=specialists,
-            )
-            request = Request(
-                text=args.text,
-                target_text=args.target_text,
-                requires_history=args.requires_history,
-            )
-            decision = _run_gate_command(config, request)
-            output = serialize_decision(decision)
+            output = _cmd_preflight(args)
     except (ConfigError, DatasetError, ModelError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

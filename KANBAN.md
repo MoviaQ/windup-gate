@@ -41,7 +41,7 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
-| WG-019 | Konfiguracja `gate.toml` i modernizacja CLI (`preflight`) | Antigravity | Dodano `config.py` (wbudowane `tomllib`, zero nowych zależności, ścieżki względne względem `gate.toml`, ścisła walidacja sekcji/kluczy, `build_gate()`), rozszerzono `cli.py` o `train --calibrated --folds`, `preflight <prompt> [--workspace] [--config] [--include-context-block] [--format json|context]` oraz ogólny komunikat błędu z nazwą handlera zamiast zahardkodowanego prefiksu języka. Zaktualizowano `README.md` (przykłady na `data/curated` + `--calibrated` + `gate.toml` + `preflight`) i `docs/opencode-handoff.md`. Sprawdzenia: 204 passed, 1 skipped (pokrycie 93,72%), `ruff`, `pyright`, `uv build` OK. |
+| WG-019 | Konfiguracja `gate.toml` i modernizacja CLI (`preflight`) | Antigravity | Dodano `config.py` (wbudowane `tomllib`, zero nowych zależności, leniwy import ML, ścieżki względne względem `gate.toml`, rejestr `SPECIALIST_FACTORIES`, `BuiltGate`, surowe `policy_overrides` bez cichego przycinania, walidacja etykiet względem `router.labels`), rozszerzono `cli.py` o `train --calibrated --folds`, `preflight <prompt> [--workspace] [--config] [--include-context-block]` z ogrodzeniem odpornym na iniekcję oraz ogólny komunikat błędu z nazwą handlera. Zaktualizowano `README.md` i `docs/opencode-handoff.md`. Sprawdzenia: 209 passed, 1 skipped (pokrycie 93,98%), `ruff`, `pyright`, `uv build` OK. |
 
 ## Gotowe
 

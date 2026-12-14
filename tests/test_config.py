@@ -1,10 +1,13 @@
-"""Tests for gate.toml configuration loading and Gate wiring."""
+"""Tests for gate.toml configuration loading, validation, and Gate wiring."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from windup_gate.config import ConfigError, GateConfig, build_gate, load_config
+from windup_gate.config import ConfigError, GateConfig, SpecialistConfig, build_gate, load_config
+from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.training import train
 from windup_gate.types import Request
 
@@ -59,6 +62,9 @@ kind = "windup_language"
     built = loaded.build_specialists()
     assert set(built) == {"detect_language"}
     assert "disabled_lang" not in built
+    lang = built["detect_language"]
+    assert isinstance(lang, WindupLanguageSpecialist)
+    assert lang.model_path == (cfg_dir.resolve() / ".." / "weights" / "model.pt")
 
 
 def test_load_minimal_empty_toml_uses_defaults(tmp_path):
@@ -68,6 +74,22 @@ def test_load_minimal_empty_toml_uses_defaults(tmp_path):
     assert loaded.router_model == tmp_path.resolve() / "models" / "intent.joblib"
     assert loaded.policy.min_score == 0.6
     assert loaded.specialists == ()
+
+
+def test_policy_overrides_merge_raw_without_silent_clamping(tmp_path):
+    explicit_cfg = tmp_path / "explicit.toml"
+    explicit_cfg.write_text(
+        "[policy]\nmin_score = 0.7\nenrich_min_score = 0.45\n", encoding="utf-8"
+    )
+    loaded = load_config(explicit_cfg)
+    with pytest.raises(ConfigError, match="enrich_min_score must be <= min_score"):
+        loaded.build_policy({"min_score": 0.3})
+
+    implicit_cfg = tmp_path / "implicit.toml"
+    implicit_cfg.write_text("[policy]\nmin_score = 0.3\n", encoding="utf-8")
+    raised = load_config(implicit_cfg).build_policy({"min_score": 0.9})
+    assert raised.min_score == 0.9
+    assert raised.enrich_min_score == 0.4
 
 
 @pytest.mark.parametrize(
@@ -102,16 +124,61 @@ def test_load_config_missing_file_raises_config_error(tmp_path):
 
 
 def test_build_gate_handles_present_and_missing_router(tmp_path):
-    missing_gate, err = build_gate(GateConfig(router_model=tmp_path / "missing.joblib"))
-    assert err is not None
-    fallback = missing_gate.analyze(Request("Przetłumacz wiadomość"))
+    missing = build_gate(GateConfig(router_model=tmp_path / "missing.joblib"))
+    assert missing.router_error is not None
+    fallback = missing.gate.analyze(Request("Przetłumacz wiadomość"))
     assert fallback.route == "fallback"
     assert fallback.reason == "intent_model_unavailable"
 
     model_path = tmp_path / "intent.joblib"
     train(DATA, model_path)
-    gate, err = build_gate(GateConfig(router_model=model_path))
-    assert err is None
-    decision = gate.analyze(Request("Przetłumacz wiadomość na angielski"))
+    built = build_gate(GateConfig(router_model=model_path))
+    assert built.router_error is None
+    decision = built.gate.analyze(Request("Przetłumacz wiadomość na angielski"))
     assert decision.prediction is not None
     assert decision.prediction.label == "translate"
+
+
+def test_build_gate_validates_specialist_and_policy_labels_against_router(tmp_path):
+    model_path = tmp_path / "intent.joblib"
+    train(DATA, model_path)
+
+    typo_cfg = GateConfig(
+        router_model=model_path,
+        specialists=(
+            SpecialistConfig(
+                label="detect_langauge",
+                kind="windup_language",
+                enabled=True,
+                model=tmp_path / "m.pt",
+            ),
+        ),
+    )
+    with pytest.raises(ConfigError, match="detect_langauge"):
+        build_gate(typo_cfg)
+
+    bad_fallback = GateConfig(router_model=model_path, policy_overrides={"fallback_label": "nope"})
+    with pytest.raises(ConfigError, match="fallback_label"):
+        build_gate(bad_fallback)
+
+    bad_allowed = GateConfig(
+        router_model=model_path,
+        policy_overrides={"allowed_labels": frozenset({"translate", "nonexistent"})},
+    )
+    with pytest.raises(ConfigError, match="allowed_labels"):
+        build_gate(bad_allowed)
+
+
+def test_importing_windup_gate_stays_lazy_without_sklearn():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, windup_gate, windup_gate.config; "
+            "assert 'sklearn' not in sys.modules and 'torch' not in sys.modules",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
