@@ -112,7 +112,8 @@ interfejs powinno zaktualizować tę sekcję):
   względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, rejestr `SPECIALIST_FACTORIES`,
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
   (z walidacją etykiet specjalistów i polityki względem `router.labels`).
-- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--include-context-block]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
+- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--socket PATH | --url http://127.0.0.1:PORT] [--timeout SEC] [--include-context-block]`, `serve [--config gate.toml] [--host 127.0.0.1 --port 8765 | --socket PATH]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
+- `server.py`: lokalny daemon HTTP (wyłącznie `127.0.0.1` z kontrolą nagłówka `Host` i `Content-Type: application/json` lub Unix domain socket `0600` z `umask 0177`, kontrolą UID klienta, detekcją aktywnego daemona i sprzątaniem po i-węźle; zero zewnętrznych zależności), endpointy `GET /health` i `POST /preflight` (wymagają absolutnej ścieżki `workspace`, zwracają `503` przy zajętym locku i `500` przy błędzie wewnętrznym), klient fail-open `preflight_via_daemon()` (zwraca jawny `fallback` z `handler=None` i powodami `"daemon_timeout"`, `"daemon_unavailable"` albo `"daemon_protocol_error"`). Kontrakt wire (`serialize_request`, `deserialize_request`, ścisłe `deserialize_decision`) znajduje się w `types.py`. Instrukcja hooków i pomiary latencji: [docs/integration-hooks.md](integration-hooks.md).
 
 Niezmienniki do zachowania przy każdej zmianie:
 

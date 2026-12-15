@@ -1,0 +1,637 @@
+"""Integration and security tests for the local windup-gate daemon and client."""
+
+import http.client
+import json
+import os
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+
+from windup_gate.cli import main
+from windup_gate.config import BuiltGate
+from windup_gate.gate import Gate
+from windup_gate.policy import Policy
+from windup_gate.server import (
+    GateHTTPServer,
+    GateUnixServer,
+    LocalDaemonServer,
+    _is_socket_active,
+    check_health,
+    create_server,
+    preflight_via_daemon,
+    validate_loopback_host,
+    validate_loopback_url,
+)
+from windup_gate.types import (
+    _CONTEXT_KINDS,
+    _ROUTES,
+    ContextItem,
+    ContextKind,
+    Decision,
+    Prediction,
+    Request,
+    Route,
+    SpecialistMode,
+    SpecialistOutcome,
+    deserialize_decision,
+    deserialize_request,
+    serialize_decision,
+    serialize_request,
+)
+
+
+class _StubRouter:
+    labels: tuple[str, ...] = ("code_search", "detect_language", "translate", "other")
+
+    def __init__(self, label: str = "translate", score: float = 0.9, margin: float = 0.5) -> None:
+        self._label = label
+        self._score = score
+        self._margin = margin
+
+    def predict(self, text: str) -> Prediction:
+        return Prediction(
+            label=self._label,
+            score=self._score,
+            margin=self._margin,
+            model_version="daemon-stub-router",
+            scores={self._label: self._score},
+        )
+
+
+class _StubEnrich:
+    name = "code_search"
+    mode: SpecialistMode = "enrich"
+
+    def __init__(self, *, delay_seconds: float = 0.0, crash: bool = False) -> None:
+        self.delay_seconds = delay_seconds
+        self.crash = crash
+        self.calls: list[Request] = []
+
+    def can_handle(self, request: Request) -> str | None:
+        return None if request.workspace else "missing_workspace"
+
+    def run(self, request: Request) -> SpecialistOutcome:
+        self.calls.append(request)
+        if self.delay_seconds > 0:
+            time.sleep(self.delay_seconds)
+        if self.crash:
+            raise RuntimeError("unexpected boom")
+        return SpecialistOutcome(
+            specialist=self.name,
+            mode="enrich",
+            accepted=True,
+            reason="context_ready",
+            model_version="stub-enrich-v1",
+            context=(
+                ContextItem(
+                    kind="file_slice",
+                    source="stub-grep",
+                    path="src/main.py",
+                    start_line=1,
+                    end_line=3,
+                    content="def run(): pass",
+                    score=0.95,
+                ),
+            ),
+        )
+
+
+@contextmanager
+def _running_server(
+    built: BuiltGate,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    socket_path: Path | None = None,
+    request_timeout: float = 5.0,
+    lock_timeout: float = 5.0,
+) -> Iterator[LocalDaemonServer]:
+    server = create_server(
+        built,
+        host=host,
+        port=port,
+        socket_path=socket_path,
+        request_timeout=request_timeout,
+        lock_timeout=lock_timeout,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+    )
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join(timeout=3.0)
+        server.server_close()
+
+
+def test_wire_contract_round_trip_for_all_routes(tmp_path):
+    req = Request(
+        text="Znajdź błąd",
+        target_text="Hello",
+        requires_history=False,
+        workspace=tmp_path.resolve(),
+        extra={"trace": "1"},
+    )
+    assert deserialize_request(serialize_request(req), require_absolute_workspace=True) == req
+
+    pred = Prediction("translate", 0.9, 0.4, "v1", {"translate": 0.9, "other": 0.1})
+    item = ContextItem("file_slice", "grep", "a.py", 1, 5, "pass", 0.8)
+    decisions = [
+        Decision(
+            req,
+            "local",
+            "done",
+            handler="detect_language",
+            prediction=pred,
+            completed=True,
+            result={"language": "pl"},
+        ),
+        Decision(
+            req, "enrich", "context_ready", handler="code_search", prediction=pred, context=(item,)
+        ),
+        Decision(req, "assist", "intent_accepted", handler="translate", prediction=pred),
+        Decision(req, "fallback", "low_confidence", prediction=pred, error=None),
+    ]
+    for decision in decisions:
+        assert deserialize_decision(serialize_decision(decision), req) == decision
+    assert set(_ROUTES) == set(get_args(Route))
+    assert set(_CONTEXT_KINDS) == set(get_args(ContextKind))
+
+
+def test_loopback_tcp_health_preflight_and_security_guards(tmp_path):
+    specialist = _StubEnrich()
+    built = BuiltGate(
+        gate=Gate(
+            _StubRouter("code_search"),
+            Policy(min_score=0.6, min_margin=0.15),
+            specialists={"code_search": specialist},
+        )
+    )
+    with _running_server(built) as server:
+        assert isinstance(server, GateHTTPServer)
+        port = server.server_address[1]
+        url = server.endpoint
+
+        health = check_health(url=url)
+        assert health["status"] == "ok"
+        assert health["router_loaded"] is True
+        assert health["specialists"] == ["code_search"]
+
+        req = Request("Find run()", workspace=tmp_path)
+        decision = preflight_via_daemon(req, url=url)
+        assert decision.route == "enrich"
+        assert decision.completed is False
+        assert decision.context[0].path == "src/main.py"
+        assert decision.request == req
+        assert len(specialist.calls) == 1
+
+        json_headers = {"Content-Type": "application/json"}
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2.0)
+        try:
+            # DNS rebinding guard: invalid Host header -> 403.
+            conn.request("GET", "/health", headers={"Host": "evil.example:8765"})
+            assert conn.getresponse().status == 403
+
+            conn.request("GET", "/unknown")
+            assert conn.getresponse().status == 404
+
+            # Anti-CSRF guard: non-JSON Content-Type -> 415.
+            conn.request(
+                "POST",
+                "/preflight",
+                body=b'{"text":"hi"}',
+                headers={"Content-Type": "text/plain", "Content-Length": "13"},
+            )
+            assert conn.getresponse().status == 415
+
+            # Malformed Content-Length ("1_0") -> 400.
+            conn.request(
+                "POST",
+                "/preflight",
+                body=b"0123456789",
+                headers={**json_headers, "Content-Length": "1_0"},
+            )
+            assert conn.getresponse().status == 400
+
+            conn.request(
+                "POST",
+                "/preflight",
+                body=b"not-json",
+                headers={**json_headers, "Content-Length": "8"},
+            )
+            assert conn.getresponse().status == 400
+
+            # Relative workspace rejected -> 400.
+            rel_ws = json.dumps({"text": "ok", "workspace": "relative/path"}).encode("utf-8")
+            conn.request(
+                "POST",
+                "/preflight",
+                body=rel_ws,
+                headers={**json_headers, "Content-Length": str(len(rel_ws))},
+            )
+            assert conn.getresponse().status == 400
+
+            # Unknown field rejected -> 400.
+            bad_schema = json.dumps({"text": "ok", "unexpected": 1}).encode("utf-8")
+            conn.request(
+                "POST",
+                "/preflight",
+                body=bad_schema,
+                headers={**json_headers, "Content-Length": str(len(bad_schema))},
+            )
+            assert conn.getresponse().status == 400
+
+            # Deeply nested JSON (RecursionError) -> 400, not crash.
+            nested = (b"[" * 2000) + (b"]" * 2000)
+            conn.request(
+                "POST",
+                "/preflight",
+                body=nested,
+                headers={**json_headers, "Content-Length": str(len(nested))},
+            )
+            assert conn.getresponse().status == 400
+
+            # NaN constant and overflowing float literal (1e999 -> inf) rejected -> 400.
+            for bad_float_body in (
+                b'{"text":"ok","extra":{"x":NaN}}',
+                b'{"text":"ok","extra":{"a":1e999}}',
+            ):
+                conn.request(
+                    "POST",
+                    "/preflight",
+                    body=bad_float_body,
+                    headers={**json_headers, "Content-Length": str(len(bad_float_body))},
+                )
+                assert conn.getresponse().status == 400
+
+            conn.request(
+                "POST", "/preflight", headers={**json_headers, "Content-Length": str(10_000_000)}
+            )
+            assert conn.getresponse().status == 413
+        finally:
+            conn.close()
+
+
+def test_server_returns_503_when_busy_and_500_on_internal_error(tmp_path):
+    slow = _StubEnrich(delay_seconds=0.3)
+    built_slow = BuiltGate(gate=Gate(_StubRouter("code_search"), specialists={"code_search": slow}))
+    with _running_server(built_slow, lock_timeout=0.05) as server:
+        first_result: list[Decision] = []
+
+        def run_first() -> None:
+            first_result.append(
+                preflight_via_daemon(
+                    Request("Find", workspace=tmp_path), url=server.endpoint, timeout=2.0
+                )
+            )
+
+        t = threading.Thread(target=run_first)
+        t.start()
+        time.sleep(0.05)
+        second = preflight_via_daemon(
+            Request("Find", workspace=tmp_path), url=server.endpoint, timeout=2.0
+        )
+        t.join(timeout=2.0)
+        assert first_result[0].route == "enrich"
+        assert second.route == "fallback"
+        assert second.reason == "daemon_protocol_error"
+        assert second.error is not None and "503" in second.error
+
+    crashing = _StubEnrich(crash=True)
+    built_crash = BuiltGate(
+        gate=Gate(_StubRouter("code_search"), specialists={"code_search": crashing})
+    )
+    with _running_server(built_crash) as server:
+        decision = preflight_via_daemon(Request("Find", workspace=tmp_path), url=server.endpoint)
+        assert decision.route == "fallback"
+        assert decision.reason == "daemon_protocol_error"
+        assert decision.error is not None and "500" in decision.error
+
+
+def test_unix_socket_security_live_conflict_relative_workspace_and_cli(
+    tmp_path, capsys, monkeypatch
+):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    specialist = _StubEnrich()
+    built = BuiltGate(
+        gate=Gate(_StubRouter("code_search"), specialists={"code_search": specialist})
+    )
+
+    # macOS limits AF_UNIX paths to 104 bytes; use a short temp directory under /tmp.
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="wg-") as short_dir:
+        sock_path = Path(short_dir) / "gate.sock"
+        with _running_server(built, socket_path=sock_path) as server:
+            assert isinstance(server, GateUnixServer)
+            mode = stat.S_IMODE(os.lstat(sock_path).st_mode)
+            assert mode == 0o600
+            assert check_health(socket_path=sock_path)["status"] == "ok"
+
+            # Second daemon on the same live socket must fail loudly without unlinking it.
+            with pytest.raises(ValueError, match="already listening"):
+                create_server(built, socket_path=sock_path)
+            assert check_health(socket_path=sock_path)["status"] == "ok"
+
+            # Relative --workspace "." must resolve to an absolute path before sending to daemon.
+            monkeypatch.chdir(workspace)
+            exit_code = main(
+                [
+                    "preflight",
+                    "Find run()",
+                    "--workspace",
+                    ".",
+                    "--socket",
+                    str(sock_path),
+                    "--include-context-block",
+                ]
+            )
+            assert exit_code == 0
+            payload = json.loads(capsys.readouterr().out)
+            assert payload["route"] == "enrich"
+            assert payload["request"]["workspace"] == str(workspace.resolve())
+            assert specialist.calls[-1].workspace == workspace.resolve()
+            assert "src/main.py:1-3" in payload["context_block"]
+
+            # Client refuses to connect to a socket not owned by the current effective UID.
+            real_lstat = os.lstat
+
+            def foreign_uid_lstat(path: Any) -> Any:
+                st = real_lstat(path)
+                if Path(path) == sock_path:
+                    return os.stat_result(
+                        (
+                            st.st_mode,
+                            st.st_ino,
+                            st.st_dev,
+                            st.st_nlink,
+                            st.st_uid + 1,
+                            st.st_gid,
+                            st.st_size,
+                            st.st_atime,
+                            st.st_mtime,
+                            st.st_ctime,
+                        )
+                    )
+                return st
+
+            monkeypatch.setattr("windup_gate.server.os.lstat", foreign_uid_lstat)
+            foreign = preflight_via_daemon(Request("hi"), socket_path=sock_path)
+            assert foreign.route == "fallback"
+            assert foreign.reason == "daemon_unavailable"
+            assert foreign.error is not None and "uid" in foreign.error
+            monkeypatch.setattr("windup_gate.server.os.lstat", real_lstat)
+
+        assert not sock_path.exists()
+
+
+def test_serve_cli_subprocess_handles_health_preflight_sigterm_and_lazy_client():
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="wg-cli-") as short_dir:
+        sock_path = Path(short_dir) / "gate.sock"
+        missing_model = Path(short_dir) / "missing.joblib"
+        cfg = Path(short_dir) / "gate.toml"
+        cfg.write_text(f'[router]\nmodel = "{missing_model.as_posix()}"\n', encoding="utf-8")
+
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "windup_gate",
+                "serve",
+                "--config",
+                str(cfg),
+                "--socket",
+                str(sock_path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5.0
+            while not sock_path.exists() and time.monotonic() < deadline:
+                assert proc.poll() is None, proc.stderr.read() if proc.stderr else ""
+                time.sleep(0.05)
+            assert sock_path.exists()
+            health = check_health(socket_path=sock_path)
+            assert health["status"] == "ok"
+            assert health["router_loaded"] is False
+
+            # Run CLI `preflight --socket` in a subprocess; sklearn/torch must stay unloaded.
+            probe = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; from windup_gate.cli import main; "
+                        f"rc = main(['preflight', '--socket', '{sock_path}', '--', '-h']); "
+                        "assert rc == 0; "
+                        "assert 'sklearn' not in sys.modules and 'torch' not in sys.modules"
+                    ),
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            assert probe.returncode == 0, probe.stderr
+            decision = json.loads(probe.stdout)
+            assert decision["route"] == "fallback"
+            assert decision["request"]["text"] == "-h"
+
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=5.0)
+            assert proc.returncode == 0
+            assert not sock_path.exists()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=3.0)
+
+
+def test_unix_socket_refuses_to_overwrite_regular_file(tmp_path):
+    regular = tmp_path / "not_a_socket"
+    regular.write_text("keep me", encoding="utf-8")
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with pytest.raises(ValueError, match="non-socket"):
+        create_server(built, socket_path=regular)
+    assert regular.read_text(encoding="utf-8") == "keep me"
+
+
+def test_timeout_and_missing_daemon_return_safe_fallback(tmp_path, capsys):
+    built = BuiltGate(
+        gate=Gate(
+            _StubRouter("code_search"),
+            specialists={"code_search": _StubEnrich(delay_seconds=0.3)},
+        )
+    )
+    with _running_server(built) as server:
+        decision = preflight_via_daemon(
+            Request("Find run()", workspace=tmp_path), url=server.endpoint, timeout=0.05
+        )
+        assert decision.route == "fallback"
+        assert decision.reason == "daemon_timeout"
+        assert decision.handler is None
+        assert decision.completed is False
+        assert decision.error is not None
+
+    # Missing daemon via CLI never blocks the user (exit code 0, explicit fallback JSON + stderr).
+    missing_sock = tmp_path / "missing.sock"
+    assert main(["preflight", "Przetłumacz wiadomość", "--socket", str(missing_sock)]) == 0
+    captured = capsys.readouterr()
+    fallback = json.loads(captured.out)
+    assert fallback["route"] == "fallback"
+    assert fallback["reason"] == "daemon_unavailable"
+    assert fallback["handler"] is None
+    assert fallback["completed"] is False
+    assert fallback["request"]["text"] == "Przetłumacz wiadomość"
+    assert "Daemon unavailable:" in captured.err
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.1", "example.com", "::"])
+def test_server_rejects_non_loopback_hosts(host):
+    with pytest.raises(ValueError, match="non-loopback"):
+        validate_loopback_host(host)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://127.0.0.1:8765",
+        "http://0.0.0.0:8765",
+        "http://example.com:8765",
+        "http://user:pass@127.0.0.1:8765",
+        "http://127.0.0.1:8765?q=1",
+    ],
+)
+def test_client_rejects_non_loopback_or_unsafe_urls(url):
+    with pytest.raises(ValueError):
+        validate_loopback_url(url)
+
+
+def test_cli_rejects_conflicting_daemon_flags(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "preflight",
+                "hi",
+                "--socket",
+                str(tmp_path / "a.sock"),
+                "--url",
+                "http://127.0.0.1:8765",
+            ]
+        )
+    assert exc.value.code == 2
+
+    with pytest.raises(SystemExit) as exc:
+        main(["preflight", "hi", "--socket", str(tmp_path / "a.sock"), "--min-score", "0.5"])
+    assert exc.value.code == 2
+
+    with pytest.raises(SystemExit) as exc:
+        main(["serve", "--socket", str(tmp_path / "a.sock"), "--port", "8765"])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"route": "bogus", "reason": "x"},
+        {"route": "fallback", "reason": "x", "completed": True},
+        {
+            "route": "fallback",
+            "reason": "x",
+            "handler": None,
+            "prediction": None,
+            "completed": False,
+            "result": None,
+            "context": [],
+            "error": None,
+            "extra_key": 1,
+        },
+        {
+            "route": "fallback",
+            "reason": "x",
+            "handler": None,
+            "prediction": {
+                "label": 123,
+                "score": 0.9,
+                "margin": 0.5,
+                "model_version": "v",
+                "scores": {"a": 0.9},
+                "has_features": True,
+                "score_kind": "uncalibrated_probability",
+            },
+            "completed": False,
+            "result": None,
+            "context": [],
+            "error": None,
+        },
+        {
+            "route": "fallback",
+            "reason": "x",
+            "handler": None,
+            "prediction": {
+                "label": "a",
+                "score": float("nan"),
+                "margin": 0.5,
+                "model_version": "v",
+                "scores": {"a": 0.9},
+                "has_features": True,
+                "score_kind": "uncalibrated_probability",
+            },
+            "completed": False,
+            "result": None,
+            "context": [],
+            "error": None,
+        },
+    ],
+)
+def test_deserialize_decision_enforces_strict_schema(payload: dict[str, Any]):
+    with pytest.raises(ValueError):
+        deserialize_decision(payload, Request("hello"))
+
+
+def test_unix_socket_fails_closed_on_probe_errors_and_logs_cleanup_warning(monkeypatch, capsys):
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="wg-sec-") as short_dir:
+        sock_dir = Path(short_dir) / "run"
+        sock_path = sock_dir / "gate.sock"
+        built = BuiltGate(gate=Gate(_StubRouter()))
+        server = create_server(built, socket_path=sock_path)
+        assert isinstance(server, GateUnixServer)
+        try:
+            assert stat.S_IMODE(os.lstat(sock_dir).st_mode) == 0o700
+
+            # Non-refused OSErrors (e.g. TimeoutError, PermissionError) must fail closed.
+            for err in (TimeoutError("timed out"), PermissionError("denied")):
+                monkeypatch.setattr(
+                    "windup_gate.server.socket.socket.connect",
+                    lambda _self, _addr, e=err: (_ for _ in ()).throw(e),
+                )
+                assert _is_socket_active(sock_path) is True
+            monkeypatch.undo()
+
+            # Non-FileNotFoundError during unlink logs a warning to stderr.
+            real_unlink = Path.unlink
+
+            def failing_unlink(self: Path, missing_ok: bool = False) -> None:
+                if self == sock_path:
+                    raise PermissionError("read-only dir")
+                real_unlink(self, missing_ok=missing_ok)
+
+            monkeypatch.setattr(Path, "unlink", failing_unlink)
+            server.server_close()
+            assert "socket cleanup warning" in capsys.readouterr().err
+        finally:
+            monkeypatch.undo()
+            if sock_path.exists():
+                sock_path.unlink()
