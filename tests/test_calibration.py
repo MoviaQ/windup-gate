@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import joblib
@@ -86,22 +85,12 @@ def test_calibration_folds_keep_groups_together(tmp_path):
         assert fold["train_count"] + fold["calibration_count"] == len(load_splits(DATA)["train"])
 
 
-def test_calibrated_base_pipeline_ignores_held_out_tokens(tmp_path):
-    directory = tmp_path / "data"
-    directory.mkdir()
-    splits = load_splits(DATA)
-    for split in ("train", "validation", "test"):
-        rows = []
-        for row in splits[split]:
-            payload = {
-                "id": row.id,
-                "text": f"{row.text} unique{split}word",
-                "label": row.label,
-                "group_id": row.group_id,
-                "source": row.source,
-            }
-            rows.append(json.dumps(payload))
-        (directory / f"{split}.jsonl").write_text("\n".join(rows), encoding="utf-8")
+def test_calibrated_base_pipeline_ignores_held_out_tokens(tmp_path, write_split_records):
+    directory = write_split_records(
+        load_splits(DATA),
+        tmp_path / "data",
+        transform=lambda split, row: f"{row.text} unique{split}word",
+    )
     path = tmp_path / "calibrated.joblib"
     train_calibrated(directory, path, folds=5)
     model = IntentClassifier.load(path)
@@ -189,6 +178,11 @@ def test_threshold_selection_reports_coverage_shortfall():
 def test_threshold_selection_rejects_empty_input():
     with pytest.raises(ValueError):
         select_policy_thresholds([], [])
+
+
+def test_threshold_selection_rejects_out_of_range_scores():
+    with pytest.raises(ValueError):
+        select_policy_thresholds([prediction("translate", 1.2, 0.5)], ["translate"])
 
 
 def test_threshold_selection_keeps_close_scores_apart():
@@ -289,32 +283,18 @@ def test_compare_calibration_reports_both_variants_and_errors(artifacts):
     )
 
 
-def test_calibrated_fit_ignores_held_out_text_changes(tmp_path):
+def test_calibrated_fit_ignores_held_out_text_changes(tmp_path, write_split_records):
     splits = load_splits(DATA)
-
-    def write(directory, suffix):
-        directory.mkdir()
-        for split in ("train", "validation", "test"):
-            rows = []
-            for row in splits[split]:
-                text = row.text if split == "train" else f"{row.text} {suffix}{split}"
-                rows.append(
-                    json.dumps(
-                        {
-                            "id": row.id,
-                            "text": text,
-                            "label": row.label,
-                            "group_id": row.group_id,
-                            "source": row.source,
-                        }
-                    )
-                )
-            (directory / f"{split}.jsonl").write_text("\n".join(rows), encoding="utf-8")
-
-    first = tmp_path / "first"
-    second = tmp_path / "second"
-    write(first, "changed")
-    write(second, "other")
+    first = write_split_records(
+        splits,
+        tmp_path / "first",
+        transform=lambda split, row: row.text if split == "train" else f"{row.text} changed{split}",
+    )
+    second = write_split_records(
+        splits,
+        tmp_path / "second",
+        transform=lambda split, row: row.text if split == "train" else f"{row.text} other{split}",
+    )
     first_model = tmp_path / "first.joblib"
     second_model = tmp_path / "second.joblib"
     train_calibrated(first, first_model, folds=5)

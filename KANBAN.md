@@ -18,9 +18,7 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak. Plan przebudowy na architekturę pre-routera v2 jest gotowy w
-[plans/v2-prerouter-architecture.md](plans/v2-prerouter-architecture.md).
-Sugerowany start: **WG-016** (porządki techniczne), potem **WG-017** (kontrakt v2 + tryb `enrich`).
+Brak.
 
 ## Gotowe do wzięcia
 
@@ -28,7 +26,6 @@ Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
 
 | ID | Zadanie | Trudność | Zależności | Zakres główny |
 |---|---|---|---|---|
-| WG-016 | [Porządki techniczne i jakość bazy kodu](docs/tasks.md#wg-016--porządki-techniczne-i-jakość-bazy-kodu) | 🟢 Łatwe | Brak | `evaluation.py` (deduplikacja `_is_accepted`), `tests/conftest.py`, `pyright` dla `tests/`, helpery w `benchmarks/`, ochrona `data/curated/build.py`, aktualizacja `project-scope.md` i `opencode-handoff.md` pod v2 |
 | WG-017 | [Nowy kontrakt v2 i rejestr specjalistów (solve + enrich)](docs/tasks.md#wg-017--nowy-kontrakt-v2-i-rejestr-specjalistów-solve--enrich) | 🔴 Trudne | WG-016 | `types.py`, nowy `specialists/base.py`, wymienny `Router`, `gate.py`, `policy.py` (osobne progi `solve`/`enrich` + budżet kontekstu), migracja `specialists/language.py`, serializer `Path` w CLI |
 | WG-018 | [Dynamiczna taksonomia (odpięcie od stałej LABELS)](docs/tasks.md#wg-018--dynamiczna-taksonomia-odpięcie-od-stałej-labels) | 🟡 Średnie+ | WG-017 | `data.py`, `training.py`, `specialists/intent.py`, `policy.py`, `evaluation.py`, poprawa granic słów w `baselines.py`/`tools.py` |
 | WG-019 | [Konfiguracja `gate.toml` i modernizacja CLI (`preflight`)](docs/tasks.md#wg-019--konfiguracja-gatetoml-i-modernizacja-cli-preflight) | 🟡 Średnie | WG-017, WG-018 | nowy `config.py`, `cli.py` (`preflight`, `train --calibrated`, ogólne błędy), `README.md` |
@@ -66,6 +63,7 @@ Brak.
 | WG-011 | Czas i zasoby | OpenCode | [raport](reports/performance.md) + JSON; `benchmarks/benchmark_gate.py`. macOS arm64, 12 CPU, Python 3.13.5, sklearn 1.9.1: start procesu p50/p95 83,0/123,7 ms; ładowanie modelu 1,28/24,0 ms; rozgrzana predykcja intencji 0,36/0,84 ms; rozgrzany detektor języka 0,41/0,87 ms. Zimne pierwsze wywołanie detektora 2158 ms (import torch + wagi), RSS 109,6 MB; model 26 021 B, wagi języka 67 879 025 B. Detektor opcjonalny; bez ścieżek wynik to `measured: false`, nie zero. Brak porównania z LLM i pomiaru GPU/energii. |
 | WG-012 | Wybór instrukcji/narzędzi | OpenCode | [raport](reports/tool-selection.md) + JSON, [katalog](docs/tool-catalog.md), `src/windup_gate/tools.py`, `data/tool_catalog/`. 8 narzędzi, 12 zapytań walidacyjnych / 13 testowych; próg 1,0 wybrany na walidacji. Exact match 12/12 na walidacji, 12/13 na teście; recall@3 1,000 / 0,923; średni kontekst 84,8 / 71,2 znaków vs 610 dla całego katalogu. Brak pasującej pozycji daje jawną abstynencję; testowy hard case „Zrób z tego krótszą wersję” nie trafia. Brak wykonania narzędzi, API i `completed=True`. Katalog i zapytania syntetyczne, napisane razem — wynik walidacyjny nie jest niezależny. Testy: 131 OK, 1 pominięty, pokrycie 94,73%; Ruff i Pyright OK. |
 | WG-013 | Embeddingi / SetFit jako porównanie | OpenCode | [raport](reports/embedding-comparison.md) + JSON; opcjonalny `EmbeddingIntentClassifier`, `benchmarks/embedding_intent.py`, extra `embeddings` w `pyproject.toml`/`uv.lock`, testy. Encoder `paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0, 384 wymiary, 479,7 MB, lokalny cache). Na walidacji: TF-IDF 0,84 accuracy / 0,8349 macro-F1; reguły 0,86 / 0,8654; embeddingi 0,68 / 0,6858. Predykcja p50/p95: 0,37/1,10 ms, 0,012/0,016 ms i 17,18/22,51 ms. Wynik negatywny dla embeddingów w tym ustawieniu; test odłożony, brak zmiany domyślnego modelu. Testy: 138 OK, 1 pominięty, pokrycie 93,24%; Ruff i Pyright OK. |
+| WG-016 | Porządki techniczne i jakość bazy kodu | Antigravity | PR #1 (thermo-nuclear review R1→R2 APPROVE). Usunięto `_is_accepted()` w `evaluation.py` (jedno źródło prawdy przez `Policy`), wydzielono typowane fixture'y `write_splits`/`write_split_records` do `tests/conftest.py`, rozszerzono `pyright` o `tests/`, ujednolicono nearest-rank `percentile()`/`memory_mb()` w `benchmarks/_common.py`, dodano ochronę `--force` i lokalne `CURATED_V1_LABELS` w `data/curated/build.py`, zaktualizowano `docs/project-scope.md` i `docs/opencode-handoff.md` pod v2. Sprawdzenia: 146 passed, 1 skipped (pokrycie 92,89%), `ruff check`/`format`, `pyright`, `uv build` OK. Bez zmian wag, danych ani zewnętrznego CLI; końcowy `test` nie był oceniany. |
 
 ## Blokady
 

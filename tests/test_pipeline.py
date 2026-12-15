@@ -75,9 +75,7 @@ def test_evaluation_includes_keyword_baseline(artifact):
     assert majority["accuracy"] == report["majority_accuracy"]
 
 
-def test_keyword_baseline_zero_non_other_has_null_accuracy(tmp_path):
-    from test_data import write_splits
-
+def test_keyword_baseline_zero_non_other_has_null_accuracy(tmp_path, write_splits):
     directory = write_splits(tmp_path)
     model_path = tmp_path / "intent.joblib"
     train(directory, model_path)
@@ -212,9 +210,7 @@ def test_invalid_evaluation_split_is_rejected(artifact):
         evaluate(DATA, artifact, split="train")
 
 
-def test_training_features_do_not_include_held_out_tokens(tmp_path):
-    from test_data import write_splits
-
+def test_training_features_do_not_include_held_out_tokens(tmp_path, write_splits):
     def change(split, rows):
         for row in rows:
             row["text"] += f" unique{split}word"
