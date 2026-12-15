@@ -1,23 +1,18 @@
 """Deterministic keyword rules used as a comparison baseline, not as a model.
 
-The rules are hand-written heuristics over the five current labels. They return
-a label, not a probability: a matched word is not calibrated confidence and it
-does not mean that Gate can execute the task.
+The rules are hand-written heuristics over the five v1 Polish intent labels.
+They return a label, not a probability: a matched word is not calibrated
+confidence and it does not mean that Gate can execute the task.
 """
 
 import re
 from dataclasses import dataclass
 
-from windup_gate.data import normalized_text
-from windup_gate.types import LABELS
+from windup_gate.text import NEGATION_MARKERS, normalized_text, previous_token
+from windup_gate.types import LEGACY_V1_LABELS
 
-RULES_VERSION = "keyword-rules-v2"
-
-# Only adjacent markers count. This handles "nie tłumacz" and "zamiast
-# tłumaczenia"; it does not model Polish negation in general.
-NEGATION_MARKERS = frozenset({"nie", "zamiast", "bez"})
-
-_PUNCTUATION = ".,;:!?()[]{}\"'„”…—–-"
+RULES_VERSION = "keyword-rules-v3"
+KEYWORD_RULES_LABELS = frozenset(LEGACY_V1_LABELS)
 
 
 @dataclass(frozen=True)
@@ -43,71 +38,110 @@ class RuleResult:
     rules_version: str = RULES_VERSION
 
 
-def _compile(*stems: str) -> re.Pattern[str]:
-    # Match from a word start and allow suffixes ("przetłumacz", "przetłumaczy").
-    alternatives = "|".join(re.escape(stem) for stem in stems)
-    return re.compile(rf"(?<!\w)(?:{alternatives})\w*")
+def _words(*patterns: str) -> re.Pattern[str]:
+    alternatives = "|".join(patterns)
+    return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)")
 
 
 RULES: tuple[KeywordRule, ...] = (
     KeywordRule(
         "translate.request",
         "translate",
-        _compile("przetłumacz", "przełoż", "przełóż", "tłumacz"),
+        _words(r"przetłumacz\w*", r"przełoż\w*", r"przełóż\w*", r"tłumacz\w*"),
     ),
-    KeywordRule("translate.noun", "translate", _compile("tłumaczen")),
+    KeywordRule("translate.noun", "translate", _words(r"tłumaczen\w*")),
     KeywordRule(
         "summarize.verb",
         "summarize",
-        _compile("streść", "streszcz", "podsumuj", "skróc", "skroc", "skróć", "wyciągnij"),
+        _words(
+            r"streść\w*",
+            r"streszcz\w*",
+            r"podsumuj\w*",
+            r"skróc\w*",
+            r"skroc\w*",
+            r"skróć\w*",
+            r"wyciągnij\w*",
+        ),
     ),
-    KeywordRule("summarize.noun", "summarize", _compile("podsumowan", "skrót")),
+    KeywordRule("summarize.noun", "summarize", _words(r"podsumowan\w*", r"skrót\w*")),
     KeywordRule(
         "summarize.key_points",
         "summarize",
-        _compile(
-            "główne punkty",
-            "najważniejsze punkty",
-            "kluczowe informacje",
-            "najważniejsze informacje",
+        _words(
+            r"główne punkty\w*",
+            r"najważniejsze punkty\w*",
+            r"kluczowe informacje\w*",
+            r"najważniejsze informacje\w*",
         ),
     ),
-    KeywordRule("detect_language.language_noun", "detect_language", _compile("język", "jezyk")),
+    KeywordRule(
+        "detect_language.language_noun", "detect_language", _words(r"język\w*", r"jezyk\w*")
+    ),
     KeywordRule(
         "detect_language.language_adverb",
         "detect_language",
-        _compile(
-            "polsku",
-            "czesku",
-            "angielsku",
-            "niemiecku",
-            "francusku",
-            "hiszpańsku",
-            "japońsku",
+        _words(
+            r"polsku",
+            r"czesku",
+            r"angielsku",
+            r"niemiecku",
+            r"francusku",
+            r"hiszpańsku",
+            r"japońsku",
         ),
     ),
     KeywordRule(
         "code_help.code_noun",
         "code_help",
-        _compile("kod", "program", "funkcj", "implementacj", "pętl", "petl", "zmienn"),
+        _words(
+            r"kod(?:u|zie|em|owi|y|ów|ow|ach|ami|om)?",
+            r"kodowan\w*",
+            r"program\w*",
+            r"funkcj\w*",
+            r"implementacj\w*",
+            r"pętl\w*",
+            r"petl\w*",
+            r"zmienn\w*",
+        ),
     ),
-    KeywordRule("code_help.error", "code_help", _compile("błąd", "blad", "błęd", "bled")),
-    KeywordRule("code_help.exception", "code_help", _compile("wyjątk", "wyjatk")),
-    KeywordRule("code_help.debug", "code_help", _compile("debug", "refaktor", "napraw")),
-    KeywordRule("code_help.tests", "code_help", _compile("test")),
+    KeywordRule(
+        "code_help.error",
+        "code_help",
+        _words(
+            r"błąd",
+            r"blad",
+            r"błęd(?:u|em|y|ów|ow|ach|ami|om|zie|n\w*)",
+            r"bled(?:u|em|y|ów|ow|ach|ami|om|zie|n\w*)",
+        ),
+    ),
+    KeywordRule("code_help.exception", "code_help", _words(r"wyjątk\w*", r"wyjatk\w*")),
+    KeywordRule(
+        "code_help.debug",
+        "code_help",
+        _words(r"debug\w*", r"refaktor\w*", r"napraw\w*"),
+    ),
+    KeywordRule(
+        "code_help.tests",
+        "code_help",
+        _words(
+            r"test(?:u|em|owi|y|ów|ow|ach|ami|om|ow\w*|uj\w*)?",
+            r"te[sś]cie",
+        ),
+    ),
     KeywordRule(
         "code_help.language",
         "code_help",
-        _compile("python", "javascript", "typescript", "java", "kotlin", "golang", "rust"),
+        _words(
+            r"python(?:a|ie|em|owi)?",
+            r"javascript(?:u|cie|em)?",
+            r"typescript(?:u|cie|em)?",
+            r"jav(?:a|y|ie|ę|e|ą)",
+            r"kotlin(?:a|ie|em)?",
+            r"golang(?:u|iem)?",
+            r"rust(?:a|cie|em)?",
+        ),
     ),
 )
-
-
-def _previous_token(text: str, start: int) -> str:
-    prefix = text[:start].rstrip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip(_PUNCTUATION)
 
 
 def _find_matches(text: str, rule: KeywordRule) -> list[RuleMatch]:
@@ -115,21 +149,21 @@ def _find_matches(text: str, rule: KeywordRule) -> list[RuleMatch]:
     for match in rule.pattern.finditer(text):
         # "na język angielski" names a translation target, not detection.
         if rule.rule_id == "detect_language.language_noun":
-            if _previous_token(text, match.start()) == "na":
+            if previous_token(text, match.start()) == "na":
                 continue
         matches.append(
             RuleMatch(
                 rule_id=rule.rule_id,
                 label=rule.label,
                 text=match.group(0),
-                negated=_previous_token(text, match.start()) in NEGATION_MARKERS,
+                negated=previous_token(text, match.start()) in NEGATION_MARKERS,
             )
         )
     return matches
 
 
 def classify(text: str) -> RuleResult:
-    """Return one current label plus the rules that produced it.
+    """Return one v1 label plus the rules that produced it.
 
     Empty or unrecognized text gives ``other``. Adjacent negation drops a
     match. Matches pointing to more than one task also give ``other``.
@@ -147,6 +181,6 @@ def classify(text: str) -> RuleResult:
         return RuleResult(label="other", matches=matches, reason="conflict")
 
     label = labels.pop()
-    if label not in LABELS:  # Defensive: rules must stay inside the taxonomy.
+    if label not in KEYWORD_RULES_LABELS:
         return RuleResult(label="other", matches=matches, reason="unknown_label")
     return RuleResult(label=label, matches=matches, reason="single_intent")

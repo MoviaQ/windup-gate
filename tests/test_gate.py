@@ -8,6 +8,7 @@ from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.specialists.base import SpecialistInputError, SpecialistRuntimeError
 from windup_gate.types import (
+    LEGACY_V1_LABELS,
     ContextItem,
     Decision,
     Prediction,
@@ -19,7 +20,16 @@ from windup_gate.types import (
 
 
 class StubRouter:
-    def __init__(self, label="translate", score=0.9, margin=0.6, has_features=True):
+    def __init__(
+        self,
+        label="translate",
+        score=0.9,
+        margin=0.6,
+        has_features=True,
+        *,
+        labels: tuple[str, ...] = LEGACY_V1_LABELS,
+    ):
+        self.labels = labels
         self.result = Prediction(label, score, margin, "fixture", {label: score}, has_features)
         self.calls: list[str] = []
 
@@ -163,6 +173,34 @@ def test_policy_abstains(label, score, margin, features, reason):
     assert decision.prediction is not None
 
 
+def test_policy_supports_custom_taxonomy_and_normalizes_allowlist():
+    mutable_labels = {"code_search", "detect_language", "abstain"}
+    custom_policy = Policy(fallback_label="abstain", allowed_labels=mutable_labels)
+    mutable_labels.add("mutated")
+    assert isinstance(custom_policy.allowed_labels, frozenset)
+    assert "mutated" not in custom_policy.allowed_labels
+    assert isinstance(hash(custom_policy), int)
+
+    router_labels = ("code_search", "detect_language", "abstain")
+    accepted = Gate(
+        StubRouter("code_search", 0.9, 0.5, labels=router_labels), custom_policy
+    ).analyze(Request("find"))
+    assert accepted.route == "assist"
+    assert accepted.handler == "code_search"
+
+    rejected = Gate(StubRouter("abstain", 0.99, 0.98, labels=router_labels), custom_policy).analyze(
+        Request("find")
+    )
+    assert rejected.route == "fallback"
+    assert rejected.reason == "unsupported_intent"
+
+    unknown = Gate(StubRouter("made_up", 0.99, 0.98, labels=router_labels), custom_policy).analyze(
+        Request("find")
+    )
+    assert unknown.route == "fallback"
+    assert unknown.reason == "unsupported_intent"
+
+
 def test_unregistered_handler_routes_to_assist_not_local():
     gate = Gate(StubRouter("detect_language"))
     result = gate.analyze(Request("Jaki to język?", target_text="Bonjour tout le monde"))
@@ -188,6 +226,10 @@ def test_unregistered_handler_routes_to_assist_not_local():
         {"max_chars": True},
         {"max_context_chars": 0},
         {"max_context_items": 0},
+        {"fallback_label": "   "},
+        {"allowed_labels": "other"},
+        {"allowed_labels": frozenset()},
+        {"allowed_labels": frozenset({""})},
     ],
 )
 def test_rejects_invalid_policy_configuration(kwargs):
@@ -338,6 +380,8 @@ def test_solve_and_enrich_use_separate_policy_thresholds(tmp_path):
 
 def test_gate_accepts_swappable_non_ml_router(tmp_path):
     class RuleRouter:
+        labels = ("code_help", "other")
+
         def predict(self, text: str) -> Prediction:
             label = "code_help" if "grep" in text else "other"
             return Prediction(

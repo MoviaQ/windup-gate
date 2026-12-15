@@ -10,7 +10,7 @@ from windup_gate.specialists.embeddings import (
     EmbeddingIntentClassifier,
     Encoder,
 )
-from windup_gate.types import LABELS
+from windup_gate.types import EMBEDDING_ARTIFACT_KIND, TFIDF_ARTIFACT_KIND
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -43,7 +43,8 @@ def test_embedding_classifier_round_trip(trained):
     assert model.metadata["train_count"] == len(rows)
     assert model.metadata["model_name"] == "fake-encoder"
     prediction = model.predict("Przetłumacz wiadomość na angielski")
-    assert prediction.label in LABELS
+    assert prediction.label in model.labels
+    assert model.metadata["artifact_kind"] == EMBEDDING_ARTIFACT_KIND
     assert sum(prediction.scores.values()) == pytest.approx(1)
     assert prediction.score_kind == "embedding_logreg_probability"
     assert prediction.has_features
@@ -61,11 +62,19 @@ def test_embedding_artifact_round_trip(tmp_path, trained):
     assert loaded.metadata["model_name"] == "fake-encoder"
 
 
-def test_embedding_training_rejects_wrong_labels():
-    with pytest.raises(ValueError):
+def test_embedding_training_supports_custom_taxonomy_and_rejects_single_class():
+    custom = EmbeddingIntentClassifier.fit(
+        ["find file", "grep code", "what language", "detect lang", "hello", "weather"],
+        ["code_search", "code_search", "detect_language", "detect_language", "other", "other"],
+        encoder=fake_encoder,
+        model_name="fake-encoder",
+    )
+    assert custom.labels == ("code_search", "detect_language", "other")
+
+    with pytest.raises(ValueError, match="at least two"):
         EmbeddingIntentClassifier.fit(
             ["text"],
-            ["invented"],
+            ["only_one"],
             encoder=fake_encoder,
             model_name="fake-encoder",
         )
@@ -103,6 +112,13 @@ def test_embedding_artifact_rejects_wrong_labels_and_metadata(tmp_path, trained)
     with pytest.raises(EmbeddingError):
         EmbeddingIntentClassifier.load(tmp_path / "embedding2.joblib", encoder=fake_encoder)
 
+    model.save(tmp_path / "embedding3.joblib")
+    payload = joblib.load(tmp_path / "embedding3.joblib")
+    payload["metadata"]["artifact_kind"] = TFIDF_ARTIFACT_KIND
+    joblib.dump(payload, tmp_path / "embedding3.joblib")
+    with pytest.raises(EmbeddingError, match="artifact_kind"):
+        EmbeddingIntentClassifier.load(tmp_path / "embedding3.joblib", encoder=fake_encoder)
+
 
 def test_encoder_must_return_one_row_per_text():
     class BadEncoder:
@@ -111,8 +127,8 @@ def test_encoder_must_return_one_row_per_text():
 
     with pytest.raises(ValueError):
         EmbeddingIntentClassifier.fit(
-            ["a", "b", "c", "d", "e"],
-            list(LABELS),
+            ["a", "b", "c"],
+            ["code_search", "detect_language", "other"],
             encoder=BadEncoder(),
             model_name="fake",
         )

@@ -1,10 +1,10 @@
 """Acceptance thresholds and context budgets are policy, not certainty guarantees."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from windup_gate.types import LABELS, ContextItem, Prediction, SpecialistMode
+from windup_gate.types import DEFAULT_FALLBACK_LABEL, ContextItem, Prediction, SpecialistMode
 
 DEFAULT_ENRICH_MIN_SCORE = 0.4
 DEFAULT_ENRICH_MIN_MARGIN = 0.08
@@ -29,6 +29,8 @@ class Policy:
     max_chars: int = 20_000
     max_context_chars: int = 12_000
     max_context_items: int = 10
+    fallback_label: str = DEFAULT_FALLBACK_LABEL
+    allowed_labels: Collection[str] | None = None
 
     def __post_init__(self) -> None:
         _require_unit_float("min_score", self.min_score)
@@ -57,13 +59,25 @@ class Policy:
             ("max_context_items", self.max_context_items),
         ):
             _require_positive_int(name, value)
+        if not isinstance(self.fallback_label, str) or not self.fallback_label.strip():
+            raise ValueError("fallback_label must be a nonempty string")
+        if self.allowed_labels is not None:
+            if isinstance(self.allowed_labels, (str, bytes)):
+                raise ValueError("allowed_labels must be a collection of label strings")
+            if not self.allowed_labels or any(
+                not isinstance(label, str) or not label.strip() for label in self.allowed_labels
+            ):
+                raise ValueError("allowed_labels must be a nonempty set of nonempty strings")
+            object.__setattr__(self, "allowed_labels", frozenset(self.allowed_labels))
 
     def rejection_reason(
         self, prediction: Prediction, *, mode: SpecialistMode | None = None
     ) -> str | None:
         if not prediction.has_features:
             return "no_known_features"
-        if prediction.label not in LABELS or prediction.label == "other":
+        if prediction.label == self.fallback_label:
+            return "unsupported_intent"
+        if self.allowed_labels is not None and prediction.label not in self.allowed_labels:
             return "unsupported_intent"
         if mode == "enrich":
             min_score = self.min_score if self.enrich_min_score is None else self.enrich_min_score

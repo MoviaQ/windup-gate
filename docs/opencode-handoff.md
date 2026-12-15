@@ -62,7 +62,9 @@ Stan bieżący po wdrożeniu kontraktu v2 w WG-017 (każde kolejne zadanie modyf
 interfejs powinno zaktualizować tę sekcję):
 
 - `Request(text, target_text=None, requires_history=False, workspace=None, extra={})`.
-- Wymienny `Router` implementuje `predict(text) -> Prediction`.
+- Wymienny `Router` udostępnia `labels: tuple[str, ...]` i `predict(text) -> Prediction`.
+  `Gate` automatycznie zasila `Policy.allowed_labels` z `router.labels`, jeśli polityka nie
+  podała własnej listy.
 - `Prediction`: `label`, `score`, `margin`, `model_version`, `scores`, `has_features`, `score_kind`.
 - `ContextItem`: `kind` (`"file_slice" | "file_path" | "tool_hint" | "note"`), `source`,
   `path`, `start_line`, `end_line`, `content`, `score`.
@@ -87,18 +89,25 @@ interfejs powinno zaktualizować tę sekcję):
 - `WindupLanguageSpecialist(model_path)` implementuje `LocalSpecialist` (`mode="solve"`)
   oraz zachowuje `predict(text) -> LanguagePrediction` (leniwe ładowanie).
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
-  max_chars=20000, max_context_chars=12000, max_context_items=10)` — surowsze progi dla
-  `solve`/`assist`, łagodniejsze dla `enrich` (domyślnie `min(0.4, min_score)` oraz
-  `min(0.08, min_margin)`, zawsze `<=` odpowiedniego progu `solve`), plus budżet kontekstu
-  (`context_rejection_reason`).
+  max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
+  allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
+  (domyślnie `min(0.4, min_score)` oraz `min(0.08, min_margin)`, zawsze `<=` odpowiedniego
+  progu `solve`), budżet kontekstu (`context_rejection_reason`), konfigurowalna etykieta
+  abstynencji i opcjonalna lista dozwolonych klas.
+- `load_splits(directory, *, allowed_labels=None)` wylicza dynamicznie zbiór klas z `train`
+  (min. 2 klasy) i wymusza spójność z `validation`/`test` bez stałej 5-tki `LABELS`.
 - `train(directory, output, seed=42)` oraz `train_calibrated(directory, output, seed=42, folds=5)` —
-  wyłącznie na `train`, bez nadpisywania istniejących plików.
-- `evaluate(directory, model_path, split="validation", ...)` — ocena intencji z sekcją `baselines`
-  (`majority`, `keyword`).
+  wyłącznie na `train`, bez nadpisywania istniejących plików; zapisują `artifact_kind="tfidf_intent"`
+  oraz `labels` w metadanych (`EmbeddingIntentClassifier` zapisuje `artifact_kind="embedding_intent"`).
+- `evaluate(directory, model_path, split="validation", *, fallback_label="other",
+  keyword_classifier=None, ...)` — dynamiczna taksonomia ze zbioru; wbudowany baseline regułowy
+  uruchamia się tylko przy zgodności etykiet z regułami v1 (lub z własnym `keyword_classifier`),
+  w przeciwnym razie `baselines["keyword"]` ma wartość `None`.
 - `compare_calibration(directory, uncalibrated_model, calibrated_model, split="validation", ...)` —
-  porównanie kalibracji i dobór progów wyłącznie na `validation`.
-- Artefakty modeli mają `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany); stare artefakty
-  schema 1 nadal się wczytują.
+  porównanie kalibracji i dobór progów (2D suffix-sum z ograniczoną siatką `max_grid`) wyłącznie
+  na `validation`.
+- Artefakty modeli mają `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany) i `artifact_kind`;
+  stare artefakty schema 1 i 2 bez pól `labels`/`artifact_kind` nadal się wczytują.
 
 Niezmienniki do zachowania przy każdej zmianie:
 

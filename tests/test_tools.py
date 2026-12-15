@@ -90,6 +90,27 @@ def test_selector_abstains_when_nothing_matches():
     assert result.request == "Jaka jest pogoda w weekend?"
 
 
+def test_selector_avoids_short_prefix_false_positives_and_respects_negation():
+    selector = ToolSelector(load_catalog(CATALOG), threshold=1.0)
+    assert selector.select("Sprawdź testament dziadka").abstained
+    assert selector.select("Nie tłumacz tego maila").abstained
+    assert selector.select("Ten kolor jest bardzo blady").abstained
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Napisz testowanie dla tej funkcji", "write_tests"),
+        ("Przetestuj albo napisz testujacy przypadek", "write_tests"),
+        ("Sformatuj tego JSON-a", "format_json"),
+    ],
+)
+def test_selector_handles_explicit_inflected_short_forms(text, expected):
+    selector = ToolSelector(load_catalog(CATALOG), threshold=1.0)
+    selection = selector.select(text)
+    assert expected in {candidate.tool_id for candidate in selection.candidates}
+
+
 def test_selector_is_deterministic_and_limits_candidates():
     selector = ToolSelector(load_catalog(CATALOG), threshold=0.5, max_candidates=2)
     first = selector.select("Przetłumacz i streść raport oraz wyślij go mailem")
