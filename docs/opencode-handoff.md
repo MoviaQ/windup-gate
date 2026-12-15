@@ -58,18 +58,39 @@ kopii repo `windup-language-recog` (szczegóły w [README](../README.md#istniej�
 
 ## Kontrakt istniejącego kodu
 
-Stan bieżący przed zmianami WG-017+ (każde zadanie modyfikujące interfejs powinno
-zaktualizować tę sekcję):
+Stan bieżący po wdrożeniu kontraktu v2 w WG-017 (każde kolejne zadanie modyfikujące
+interfejs powinno zaktualizować tę sekcję):
 
-- `Request(text, target_text=None, requires_history=False)`.
-- Specjalista intencji implementuje `predict(text) -> Prediction`.
+- `Request(text, target_text=None, requires_history=False, workspace=None, extra={})`.
+- Wymienny `Router` implementuje `predict(text) -> Prediction`.
 - `Prediction`: `label`, `score`, `margin`, `model_version`, `scores`, `has_features`, `score_kind`.
-- `Gate(intent, policy=None, *, language=None).analyze(request) -> Decision`.
-- `Decision`: `request`, `route`, `reason`, `handler`, `prediction`, `completed`, `result`, `error`.
-- `LanguagePrediction`: `language`, `best_language`, `confidence`, `margin`, `uncertain`,
-  `calibrated`, `model_version`, `score_kind`.
-- `WindupLanguageSpecialist(model_path).predict(text) -> LanguagePrediction` (leniwe ładowanie).
-- `Policy(min_score=0.6, min_margin=0.15, max_chars=20000)`.
+- `ContextItem`: `kind` (`"file_slice" | "file_path" | "tool_hint" | "note"`), `source`,
+  `path`, `start_line`, `end_line`, `content`, `score`.
+- `SpecialistOutcome`: `specialist`, `mode` (`"solve" | "enrich"`), `accepted`, `reason`,
+  `model_version`, `payload`, `context`, `latency_ms`.
+- `LocalSpecialist` (`specialists/base.py`): `name`, `mode`, `can_handle(request) -> str | None`,
+  `run(request) -> SpecialistOutcome`; wspólne wyjątki `SpecialistError`,
+  `SpecialistInputError`, `SpecialistRuntimeError`.
+- `Gate(router, policy=None, *, specialists=None).analyze(request) -> Decision`.
+  Rejestr `specialists: Mapping[str, LocalSpecialist]` zastępuje sztywny parametr `language=`.
+- `Decision`: `request`, `route` (`"local" | "enrich" | "assist" | "fallback"`), `reason`,
+  `handler`, `prediction`, `completed`, `result: dict[str, Any] | None`,
+  `context: tuple[ContextItem, ...]`, `error`.
+  - `"local"`: specjalista `mode="solve"` zakończył zadanie (`completed=True`, `result={...}`).
+  - `"enrich"`: specjalista `mode="enrich"` zwrócił kontekst mieszczący się w budżecie
+    (`completed=False`, `context=(...)`).
+  - `"assist"`: intencja przyjęta przez `Policy`, brak zarejestrowanego specjalisty
+    (`completed=False`, `result=None`, `context=()`).
+  - `"fallback"`: odrzucenie wejścia, brak routera, odrzucenie przez politykę, abstynencja
+    lub błąd specjalisty, albo przekroczenie budżetu kontekstu (`completed=False`).
+- `serialize_decision(decision)` konwertuje `Decision` (w tym `Path`) do słownika JSON.
+- `WindupLanguageSpecialist(model_path)` implementuje `LocalSpecialist` (`mode="solve"`)
+  oraz zachowuje `predict(text) -> LanguagePrediction` (leniwe ładowanie).
+- `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
+  max_chars=20000, max_context_chars=12000, max_context_items=10)` — surowsze progi dla
+  `solve`/`assist`, łagodniejsze dla `enrich` (domyślnie `min(0.4, min_score)` oraz
+  `min(0.08, min_margin)`, zawsze `<=` odpowiedniego progu `solve`), plus budżet kontekstu
+  (`context_rejection_reason`).
 - `train(directory, output, seed=42)` oraz `train_calibrated(directory, output, seed=42, folds=5)` —
   wyłącznie na `train`, bez nadpisywania istniejących plików.
 - `evaluate(directory, model_path, split="validation", ...)` — ocena intencji z sekcją `baselines`

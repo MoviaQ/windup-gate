@@ -1,31 +1,86 @@
-"""Acceptance thresholds are policy, not learned certainty guarantees."""
+"""Acceptance thresholds and context budgets are policy, not certainty guarantees."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from windup_gate.types import LABELS, Prediction
+from windup_gate.types import LABELS, ContextItem, Prediction, SpecialistMode
+
+DEFAULT_ENRICH_MIN_SCORE = 0.4
+DEFAULT_ENRICH_MIN_MARGIN = 0.08
+
+
+def _require_unit_float(name: str, value: float) -> None:
+    if isinstance(value, bool) or not math.isfinite(value) or not 0 <= value <= 1:
+        raise ValueError(f"{name} must be finite and between 0 and 1")
+
+
+def _require_positive_int(name: str, value: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
 
 
 @dataclass(frozen=True)
 class Policy:
     min_score: float = 0.6
     min_margin: float = 0.15
+    enrich_min_score: float | None = None
+    enrich_min_margin: float | None = None
     max_chars: int = 20_000
+    max_context_chars: int = 12_000
+    max_context_items: int = 10
 
     def __post_init__(self) -> None:
-        for name, value in (("min_score", self.min_score), ("min_margin", self.min_margin)):
-            if not math.isfinite(value) or not 0 <= value <= 1:
-                raise ValueError(f"{name} must be finite and between 0 and 1")
-        if not isinstance(self.max_chars, int) or self.max_chars <= 0:
-            raise ValueError("max_chars must be a positive integer")
+        _require_unit_float("min_score", self.min_score)
+        _require_unit_float("min_margin", self.min_margin)
+        enrich_score = (
+            min(DEFAULT_ENRICH_MIN_SCORE, self.min_score)
+            if self.enrich_min_score is None
+            else self.enrich_min_score
+        )
+        enrich_margin = (
+            min(DEFAULT_ENRICH_MIN_MARGIN, self.min_margin)
+            if self.enrich_min_margin is None
+            else self.enrich_min_margin
+        )
+        _require_unit_float("enrich_min_score", enrich_score)
+        _require_unit_float("enrich_min_margin", enrich_margin)
+        if enrich_score > self.min_score:
+            raise ValueError("enrich_min_score must be <= min_score")
+        if enrich_margin > self.min_margin:
+            raise ValueError("enrich_min_margin must be <= min_margin")
+        object.__setattr__(self, "enrich_min_score", enrich_score)
+        object.__setattr__(self, "enrich_min_margin", enrich_margin)
+        for name, value in (
+            ("max_chars", self.max_chars),
+            ("max_context_chars", self.max_context_chars),
+            ("max_context_items", self.max_context_items),
+        ):
+            _require_positive_int(name, value)
 
-    def rejection_reason(self, prediction: Prediction) -> str | None:
+    def rejection_reason(
+        self, prediction: Prediction, *, mode: SpecialistMode | None = None
+    ) -> str | None:
         if not prediction.has_features:
             return "no_known_features"
         if prediction.label not in LABELS or prediction.label == "other":
             return "unsupported_intent"
-        if not math.isfinite(prediction.score) or prediction.score < self.min_score:
+        if mode == "enrich":
+            min_score = self.min_score if self.enrich_min_score is None else self.enrich_min_score
+            min_margin = (
+                self.min_margin if self.enrich_min_margin is None else self.enrich_min_margin
+            )
+        else:
+            min_score, min_margin = self.min_score, self.min_margin
+        if not math.isfinite(prediction.score) or prediction.score < min_score:
             return "low_confidence"
-        if not math.isfinite(prediction.margin) or prediction.margin < self.min_margin:
+        if not math.isfinite(prediction.margin) or prediction.margin < min_margin:
             return "ambiguous_intent"
+        return None
+
+    def context_rejection_reason(self, items: Sequence[ContextItem]) -> str | None:
+        if len(items) > self.max_context_items:
+            return "context_too_many_items"
+        if sum(len(item.content) for item in items) > self.max_context_chars:
+            return "context_budget_exceeded"
         return None

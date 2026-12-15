@@ -8,19 +8,22 @@ import hashlib
 import importlib
 import math
 import pickle
+import time
 import unicodedata
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from windup_gate.types import LanguagePrediction
+from windup_gate.specialists.base import SpecialistInputError, SpecialistRuntimeError
+from windup_gate.types import LanguagePrediction, Request, SpecialistMode, SpecialistOutcome
 
 
-class LanguageModelError(ValueError):
+class LanguageModelError(SpecialistRuntimeError):
     """Missing runtime/weights, incompatible model, or failed inference."""
 
 
-class LanguageInputError(ValueError):
+class LanguageInputError(SpecialistInputError):
     """Input cannot be analyzed without losing text or inventing evidence."""
 
 
@@ -29,11 +32,19 @@ def _identity(text: str) -> str:
 
 
 class WindupLanguageSpecialist:
+    name: str = "detect_language"
+    mode: SpecialistMode = "solve"
+
     def __init__(self, model_path: Path):
         self.model_path = Path(model_path)
         self._detector: Any = None
         self._normalize: Callable[[str], str] = _identity
         self._model_version = ""
+
+    def can_handle(self, request: Request) -> str | None:
+        if not request.target_text or not request.target_text.strip():
+            return "missing_target_text"
+        return None
 
     def _load(self) -> None:
         if self._detector is not None:
@@ -119,4 +130,27 @@ class WindupLanguageSpecialist:
             calibrated,
             self._model_version,
             "upstream_calibrated_probability" if calibrated else "uncalibrated_probability",
+        )
+
+    def run(self, request: Request) -> SpecialistOutcome:
+        target = request.target_text
+        if not target or not target.strip():
+            raise LanguageInputError("missing_target_text")
+        start = time.perf_counter()
+        prediction = self.predict(target)
+        latency_ms = (time.perf_counter() - start) * 1000
+        if not prediction.calibrated:
+            accepted, reason, payload = False, "language_uncalibrated", {}
+        elif prediction.uncertain or prediction.language == "und":
+            accepted, reason, payload = False, "language_uncertain", {}
+        else:
+            accepted, reason, payload = True, "language_identified", asdict(prediction)
+        return SpecialistOutcome(
+            specialist=self.name,
+            mode=self.mode,
+            accepted=accepted,
+            reason=reason,
+            model_version=prediction.model_version,
+            payload=payload,
+            latency_ms=latency_ms,
         )

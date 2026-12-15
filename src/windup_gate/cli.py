@@ -3,17 +3,17 @@
 import argparse
 import json
 import sys
-from dataclasses import asdict
 from pathlib import Path
 
 from windup_gate.data import DatasetError
 from windup_gate.evaluation import evaluate
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
+from windup_gate.specialists.base import LocalSpecialist
 from windup_gate.specialists.intent import IntentClassifier, ModelError
 from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.training import train
-from windup_gate.types import Request
+from windup_gate.types import Request, serialize_decision
 
 
 def parser() -> argparse.ArgumentParser:
@@ -70,20 +70,29 @@ def main(argv: list[str] | None = None) -> int:
                     json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                 )
         else:
-            policy = Policy(args.min_score, args.min_margin, args.max_chars)
+            policy = Policy(
+                min_score=args.min_score,
+                min_margin=args.min_margin,
+                max_chars=args.max_chars,
+            )
             model = None
             try:
                 model = IntentClassifier.load(args.model)
             except ModelError as exc:
                 print(f"Model unavailable: {exc}", file=sys.stderr)
-            request = Request(args.text, args.target_text, args.requires_history)
-            language = (
-                WindupLanguageSpecialist(args.language_model) if args.language_model else None
+            request = Request(
+                text=args.text,
+                target_text=args.target_text,
+                requires_history=args.requires_history,
             )
-            decision = Gate(model, policy, language=language).analyze(request)
+            specialists: dict[str, LocalSpecialist] = {}
+            if args.language_model:
+                language = WindupLanguageSpecialist(args.language_model)
+                specialists[language.name] = language
+            decision = Gate(model, policy, specialists=specialists).analyze(request)
             if decision.error:
                 print(f"Language model unavailable: {decision.error}", file=sys.stderr)
-            output = asdict(decision)
+            output = serialize_decision(decision)
     except (DatasetError, ModelError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
