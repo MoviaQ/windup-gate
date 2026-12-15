@@ -108,6 +108,11 @@ interfejs powinno zaktualizować tę sekcję):
   na `validation`.
 - Artefakty modeli mają `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany) i `artifact_kind`;
   stare artefakty schema 1 i 2 bez pól `labels`/`artifact_kind` nadal się wczytują.
+- `config.py`: `load_config(path) -> GateConfig` (wbudowane `tomllib`, ścieżki względne rozwiązywane
+  względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, rejestr `SPECIALIST_FACTORIES`,
+  leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
+  (z walidacją etykiet specjalistów i polityki względem `router.labels`).
+- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--include-context-block]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
 
 Niezmienniki do zachowania przy każdej zmianie:
 

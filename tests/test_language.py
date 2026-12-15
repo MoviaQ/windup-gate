@@ -309,8 +309,12 @@ def test_gate_preserves_input_rejection_reason(backend):
 
 def test_cli_language_option_uses_adapter_and_returns_result(backend, monkeypatch, capsys):
     specialist, _, _, _ = backend
-    monkeypatch.setattr("windup_gate.cli.IntentClassifier.load", lambda path: Intent())
-    monkeypatch.setattr("windup_gate.cli.WindupLanguageSpecialist", lambda path: specialist)
+    monkeypatch.setattr(
+        "windup_gate.specialists.intent.IntentClassifier.load", lambda path: Intent()
+    )
+    monkeypatch.setattr(
+        "windup_gate.specialists.language.WindupLanguageSpecialist", lambda path: specialist
+    )
     assert (
         main(
             [
@@ -330,7 +334,9 @@ def test_cli_language_option_uses_adapter_and_returns_result(backend, monkeypatc
 
 
 def test_cli_missing_language_model_reports_stderr(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("windup_gate.cli.IntentClassifier.load", lambda path: Intent())
+    monkeypatch.setattr(
+        "windup_gate.specialists.intent.IntentClassifier.load", lambda path: Intent()
+    )
     assert (
         main(
             [
@@ -346,6 +352,7 @@ def test_cli_missing_language_model_reports_stderr(tmp_path, monkeypatch, capsys
     )
     output = capsys.readouterr()
     assert json.loads(output.out)["route"] == "fallback"
+    assert "detect_language" in output.err
     assert "missing.pt" in output.err
 
 
