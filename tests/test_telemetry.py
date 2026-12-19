@@ -121,7 +121,6 @@ def test_gate_logs_decision_with_redaction_and_specialist_latency(tmp_path: Path
     decision = gate.analyze(Request(prompt))
 
     assert decision.route == "enrich"
-    # Original request text on Decision is never mutated or truncated.
     assert decision.request.text == prompt
     assert log_path.exists()
 
@@ -183,7 +182,6 @@ def test_export_samples_deduplicates_and_matches_load_splits(tmp_path: Path):
     ]
     for text in prompts:
         gate.analyze(Request(text))
-    # Also append an entry with text=None to ensure it is skipped.
     TelemetryLogger(log_path, store_text=False).record(
         Request("Bez tekstu"), Gate(_StubRouter("translate")).analyze(Request("Bez tekstu"))
     )
@@ -202,11 +200,9 @@ def test_export_samples_deduplicates_and_matches_load_splits(tmp_path: Path):
     assert all(r["label"] == "" for r in records)
     assert all(r["suggested_label"] == "translate" for r in records)
 
-    # Cannot overwrite without force=True
     with pytest.raises(FileExistsError):
         export_samples(log_path, out_path)
 
-    # Once manually labeled and split into train/validation/test, load_splits accepts it.
     split_dir = tmp_path / "dataset"
     split_dir.mkdir()
     labels = ["translate", "other"]
@@ -242,12 +238,10 @@ def test_cli_preflight_telemetry_and_export_logs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     log_path = tmp_path / "private" / "logs.jsonl"
-    # Without --telemetry-log, nothing is written.
     assert main(["preflight", "Jaki to język?"]) == 0
     _ = json.loads(capsys.readouterr().out)
     assert not log_path.exists()
 
-    # With --telemetry-log, decision is logged and redacted.
     code = main(
         [
             "preflight",
@@ -262,7 +256,6 @@ def test_cli_preflight_telemetry_and_export_logs(
     raw_log = log_path.read_text(encoding="utf-8")
     assert "sk-1234567890abcdef" not in raw_log
 
-    # Export logs via CLI.
     out_path = tmp_path / "private" / "to-label.jsonl"
     assert (
         main(

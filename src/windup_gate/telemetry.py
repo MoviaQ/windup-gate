@@ -105,22 +105,24 @@ class TelemetryLogger:
         *,
         latency_ms: float | None = None,
     ) -> dict[str, Any]:
-        text: str | None
-        if not self.store_text:
-            text = None
-        else:
-            text = redact_text(
+        text = (
+            redact_text(
                 request.text,
                 redact_secrets=self.redact_secrets,
                 redact_paths=self.redact_paths,
             )
-        error: str | None = None
-        if decision.error is not None:
-            error = redact_text(
+            if self.store_text
+            else None
+        )
+        error = (
+            redact_text(
                 decision.error,
                 redact_secrets=self.redact_secrets,
                 redact_paths=self.redact_paths,
             )
+            if decision.error is not None
+            else None
+        )
         prediction_payload: dict[str, Any] | None = None
         if decision.prediction is not None:
             pred = decision.prediction
