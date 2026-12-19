@@ -26,6 +26,13 @@ from windup_gate.server import (
     serve_until_signal,
 )
 from windup_gate.specialists.language import WindupLanguageSpecialist
+from windup_gate.telemetry import (
+    DEFAULT_EXPORT_PATH,
+    DEFAULT_LOG_PATH,
+    DEFAULT_SOURCE,
+    TelemetryLogger,
+    export_samples,
+)
 from windup_gate.types import Decision, Request, serialize_decision
 
 _BACKTICK_RUN = re.compile(r"`+")
@@ -120,6 +127,17 @@ def _report_decision_error(decision: Decision) -> None:
         print(f"Specialist '{decision.handler}' unavailable: {decision.error}", file=sys.stderr)
 
 
+def _build_telemetry(args: argparse.Namespace) -> TelemetryLogger | None:
+    if args.telemetry_log is None:
+        return None
+    return TelemetryLogger(
+        args.telemetry_log,
+        store_text=not args.telemetry_no_text,
+        redact_secrets=True,
+        redact_paths=not args.telemetry_keep_paths,
+    )
+
+
 def _preflight_local(args: argparse.Namespace, request: Request) -> Decision:
     base = load_config(args.config) if args.config else GateConfig()
     router_model = args.model if args.model is not None else base.router_model
@@ -130,6 +148,7 @@ def _preflight_local(args: argparse.Namespace, request: Request) -> Decision:
         specialists=specialists,
     )
     built = build_gate(config, policy_overrides=_extract_policy_overrides(args))
+    built.gate.telemetry = _build_telemetry(args)
     if built.router_error is not None:
         print(f"Model unavailable: {built.router_error}", file=sys.stderr)
     decision = built.gate.analyze(request)
@@ -144,10 +163,13 @@ def _preflight_daemon(
         args.config is not None
         or args.model is not None
         or args.language_model is not None
+        or args.telemetry_log is not None
+        or args.telemetry_no_text
+        or args.telemetry_keep_paths
         or _extract_policy_overrides(args)
     ):
         root_parser.error(
-            "Local config/model/policy flags cannot be combined with --socket or --url"
+            "Local config/model/policy/telemetry flags cannot be combined with --socket or --url"
         )
     decision = preflight_via_daemon(
         request,
@@ -215,6 +237,7 @@ def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
         root_parser.error("Use either --socket or --host/--port, not both")
     config = load_config(args.config) if args.config else GateConfig()
     built = build_gate(config)
+    built.gate.telemetry = _build_telemetry(args)
     if built.router_error is not None:
         print(f"Model unavailable: {built.router_error}", file=sys.stderr)
     host = DEFAULT_HOST if args.host is None else args.host
@@ -234,9 +257,39 @@ def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
     )
 
 
+def _cmd_export_logs(args: argparse.Namespace) -> dict[str, Any]:
+    return export_samples(
+        args.input,
+        args.output,
+        source=args.source,
+        default_label=args.default_label,
+        limit=args.limit,
+        force=args.force,
+    )
+
+
 def _add_policy_flags(command: argparse.ArgumentParser) -> None:
     for flag, _, value_type in _POLICY_FLAG_SPECS:
         command.add_argument(flag, type=value_type, default=None)
+
+
+def _add_telemetry_flags(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--telemetry-log",
+        type=Path,
+        default=None,
+        help="Opt-in local JSONL telemetry path (disabled by default)",
+    )
+    command.add_argument(
+        "--telemetry-no-text",
+        action="store_true",
+        help="Omit prompt text from telemetry entries (keeps length and decision)",
+    )
+    command.add_argument(
+        "--telemetry-keep-paths",
+        action="store_true",
+        help="Do not redact user-specific file paths in telemetry entries",
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -273,6 +326,7 @@ def parser() -> argparse.ArgumentParser:
         help="Trusted local Wind-Up language weights; upstream source must be on PYTHONPATH",
     )
     _add_policy_flags(analyze)
+    _add_telemetry_flags(analyze)
     analyze.set_defaults(
         config=None,
         workspace=None,
@@ -296,6 +350,7 @@ def parser() -> argparse.ArgumentParser:
         "--language-model", type=Path, default=None, help="Override local language weights path"
     )
     _add_policy_flags(preflight)
+    _add_telemetry_flags(preflight)
     daemon_group = preflight.add_mutually_exclusive_group()
     daemon_group.add_argument(
         "--socket",
@@ -348,6 +403,20 @@ def parser() -> argparse.ArgumentParser:
         default=DEFAULT_REQUEST_TIMEOUT,
         help=f"Per-request socket timeout in seconds (default: {DEFAULT_REQUEST_TIMEOUT})",
     )
+    _add_telemetry_flags(serve)
+
+    export = commands.add_parser(
+        "export-logs",
+        help="Export deduplicated telemetry samples to JSONL for manual labeling",
+    )
+    export.add_argument("--input", type=Path, default=DEFAULT_LOG_PATH)
+    export.add_argument("--output", type=Path, default=DEFAULT_EXPORT_PATH)
+    export.add_argument("--source", default=DEFAULT_SOURCE)
+    export.add_argument("--default-label", default="")
+    export.add_argument("--limit", type=int, default=None)
+    export.add_argument(
+        "--force", action="store_true", help="Allow overwriting an existing output file"
+    )
 
     report = commands.add_parser("evaluate", help="Evaluate held-out intent classification")
     report.add_argument("--data", type=Path, default=Path("data/demo"))
@@ -375,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
             output = _cmd_train(args, root_parser)
         elif args.command == "evaluate":
             output = _cmd_evaluate(args)
+        elif args.command == "export-logs":
+            output = _cmd_export_logs(args)
         else:
             output = _cmd_preflight(args, root_parser)
     except (ConfigError, DatasetError, OSError, ValueError) as exc:
