@@ -13,6 +13,7 @@ from typing import Any
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.specialists.base import LocalSpecialist
+from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings
 
 DEFAULT_ROUTER_MODEL = Path("models/intent.joblib")
 
@@ -32,11 +33,6 @@ _POLICY_KEYS = frozenset(
     }
 )
 _COMMON_SPECIALIST_KEYS = frozenset({"enabled", "kind"})
-# Keys each specialist kind accepts on top of the common ones.
-_SPECIALIST_KIND_KEYS: dict[str, frozenset[str]] = {
-    "windup_language": frozenset({"model"}),
-    "tool_hints": frozenset({"catalog", "threshold", "max_candidates"}),
-}
 
 
 class ConfigError(ValueError):
@@ -44,14 +40,32 @@ class ConfigError(ValueError):
 
 
 @dataclass(frozen=True)
+class LanguageSettings:
+    # Optional so a disabled entry may omit it; building an enabled one requires it.
+    model: Path | None = None
+
+    def required_files(self) -> tuple[tuple[str, Path], ...]:
+        return () if self.model is None else (("Weights", self.model),)
+
+
+@dataclass(frozen=True)
+class ToolHintsSettings:
+    catalog: Path
+    selector: SelectorSettings = DEFAULT_SELECTOR_SETTINGS
+
+    def required_files(self) -> tuple[tuple[str, Path], ...]:
+        return (("Tool catalog", self.catalog),)
+
+
+SpecialistSettings = LanguageSettings | ToolHintsSettings
+
+
+@dataclass(frozen=True)
 class SpecialistConfig:
     label: str
     kind: str
     enabled: bool = True
-    model: Path | None = None
-    catalog: Path | None = None
-    threshold: float | None = None
-    max_candidates: int | None = None
+    settings: SpecialistSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -60,43 +74,67 @@ class BuiltGate:
     router_error: str | None = None
 
 
-SpecialistFactory = Callable[[SpecialistConfig], LocalSpecialist]
+@dataclass(frozen=True)
+class SpecialistKind:
+    """One specialist kind: its own TOML keys, how to parse them and how to build it."""
+
+    keys: frozenset[str]
+    parse: Callable[[str, Mapping[str, Any], Path], SpecialistSettings | None]
+    build: Callable[[SpecialistConfig], LocalSpecialist]
+
+
+def _optional_path(section: str, table: Mapping[str, Any], key: str, base_dir: Path) -> Path | None:
+    if key not in table:
+        return None
+    return _resolve_path(base_dir, _require_nonempty_str(f"{section}.{key}", table[key]))
+
+
+def _parse_windup_language(
+    section: str, table: Mapping[str, Any], base_dir: Path
+) -> LanguageSettings:
+    return LanguageSettings(model=_optional_path(section, table, "model", base_dir))
 
 
 def _build_windup_language(spec: SpecialistConfig) -> LocalSpecialist:
-    if spec.model is None:
+    settings = spec.settings
+    if not isinstance(settings, LanguageSettings) or settings.model is None:
         raise ConfigError(
             f"[specialists.{spec.label}] with kind='windup_language' requires 'model'"
         )
     from windup_gate.specialists.language import WindupLanguageSpecialist
 
-    return WindupLanguageSpecialist(spec.model)
+    return WindupLanguageSpecialist(settings.model)
+
+
+def _parse_tool_hints(section: str, table: Mapping[str, Any], base_dir: Path) -> ToolHintsSettings:
+    catalog = _optional_path(section, table, "catalog", base_dir)
+    if catalog is None:
+        raise ConfigError(f"{section} with kind='tool_hints' requires 'catalog'")
+    try:
+        selector = SelectorSettings(
+            **{key: table[key] for key in ("threshold", "max_candidates") if key in table}
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{section}: {exc}") from exc
+    return ToolHintsSettings(catalog=catalog, selector=selector)
 
 
 def _build_tool_hints(spec: SpecialistConfig) -> LocalSpecialist:
-    if spec.catalog is None:
+    settings = spec.settings
+    if not isinstance(settings, ToolHintsSettings):
         raise ConfigError(f"[specialists.{spec.label}] with kind='tool_hints' requires 'catalog'")
-    from windup_gate.specialists.tool_hints import (
-        DEFAULT_MAX_CANDIDATES,
-        DEFAULT_THRESHOLD,
-        ToolHintsSpecialist,
-    )
+    from windup_gate.specialists.tool_hints import ToolHintsSpecialist
 
-    try:
-        return ToolHintsSpecialist(
-            spec.catalog,
-            threshold=DEFAULT_THRESHOLD if spec.threshold is None else spec.threshold,
-            max_candidates=(
-                DEFAULT_MAX_CANDIDATES if spec.max_candidates is None else spec.max_candidates
-            ),
-        )
-    except ValueError as exc:
-        raise ConfigError(f"[specialists.{spec.label}]: {exc}") from exc
+    return ToolHintsSpecialist(settings.catalog, settings.selector)
 
 
-SPECIALIST_FACTORIES: dict[str, SpecialistFactory] = {
-    "windup_language": _build_windup_language,
-    "tool_hints": _build_tool_hints,
+SPECIALIST_KINDS: dict[str, SpecialistKind] = {
+    "windup_language": SpecialistKind(
+        frozenset({"model"}), _parse_windup_language, _build_windup_language
+    ),
+    "tool_hints": SpecialistKind(
+        frozenset({"catalog", "threshold", "max_candidates"}), _parse_tool_hints, _build_tool_hints
+    ),
 }
 
 
@@ -124,13 +162,13 @@ class GateConfig:
         for spec in self.specialists:
             if not spec.enabled:
                 continue
-            factory = SPECIALIST_FACTORIES.get(spec.kind)
-            if factory is None:
+            kind = SPECIALIST_KINDS.get(spec.kind)
+            if kind is None:
                 raise ConfigError(
                     f"Unsupported specialist kind {spec.kind!r} for {spec.label!r}; "
-                    f"supported: {sorted(SPECIALIST_FACTORIES)}"
+                    f"supported: {sorted(SPECIALIST_KINDS)}"
                 )
-            built[spec.label] = factory(spec)
+            built[spec.label] = kind.build(spec)
         return built
 
 
@@ -192,43 +230,23 @@ def _parse_specialists(raw: Mapping[str, Any], base_dir: Path) -> tuple[Speciali
         _require_nonempty_str("specialist label", label)
         section = f"[specialists.{label}]"
         table = _require_table(section, item)
-        kind = _require_nonempty_str(f"{section}.kind", table.get("kind"))
-        if kind not in SPECIALIST_FACTORIES:
+        kind_name = _require_nonempty_str(f"{section}.kind", table.get("kind"))
+        kind = SPECIALIST_KINDS.get(kind_name)
+        if kind is None:
             raise ConfigError(
-                f"Unsupported specialist kind {kind!r} in {section}; "
-                f"supported: {sorted(SPECIALIST_FACTORIES)}"
+                f"Unsupported specialist kind {kind_name!r} in {section}; "
+                f"supported: {sorted(SPECIALIST_KINDS)}"
             )
-        kind_keys = _SPECIALIST_KIND_KEYS.get(kind, frozenset())
-        _reject_unknown_keys(section, table, _COMMON_SPECIALIST_KEYS | kind_keys)
+        _reject_unknown_keys(section, table, _COMMON_SPECIALIST_KEYS | kind.keys)
         enabled = table.get("enabled", True)
         if not isinstance(enabled, bool):
             raise ConfigError(f"{section}.enabled must be a boolean")
-        paths: dict[str, Path] = {}
-        for key in ("model", "catalog"):
-            if key in table:
-                value = _require_nonempty_str(f"{section}.{key}", table[key])
-                paths[key] = _resolve_path(base_dir, value)
-        threshold: float | None = None
-        if "threshold" in table:
-            value = table["threshold"]
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ConfigError(f"{section}.threshold must be a number")
-            threshold = float(value)
-        max_candidates: int | None = None
-        if "max_candidates" in table:
-            value = table["max_candidates"]
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ConfigError(f"{section}.max_candidates must be an integer")
-            max_candidates = value
         specs.append(
             SpecialistConfig(
                 label=label,
-                kind=kind,
+                kind=kind_name,
                 enabled=enabled,
-                model=paths.get("model"),
-                catalog=paths.get("catalog"),
-                threshold=threshold,
-                max_candidates=max_candidates,
+                settings=kind.parse(section, table, base_dir),
             )
         )
     return tuple(specs)

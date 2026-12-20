@@ -21,10 +21,11 @@ def _require_positive_int(name: str, value: int) -> None:
 
 
 def context_item_chars(item: ContextItem) -> int:
-    """Characters an item adds to the caller's prompt: content plus source and path.
+    """Budget size of an item: ``content`` plus the ``source`` and ``path`` header fields.
 
-    ``path`` and ``source`` are rendered in the context block header, so counting only
-    ``content`` would let long paths bypass ``max_context_chars``.
+    A lower bound, not the exact prompt size: ``format_context_block`` also adds the
+    fixed header text, ``kind``, line numbers, ``score``, newlines and the fence. Counting
+    ``source`` and ``path`` keeps long paths from bypassing ``max_context_chars``.
     """
     return len(item.content) + len(item.source) + len(item.path or "")
 

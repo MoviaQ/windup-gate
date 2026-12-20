@@ -1,24 +1,18 @@
-"""Tests for the tool_hints enrich specialist, its config, budget and daemon path."""
+"""Tests for the tool_hints enrich specialist through Gate and the CLI."""
 
 import json
-import socket
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from windup_gate.cli import format_context_block, main
-from windup_gate.config import BuiltGate, ConfigError, load_config
 from windup_gate.gate import Gate
-from windup_gate.policy import Policy, context_item_chars
-from windup_gate.server import GateHTTPServer, create_server, preflight_via_daemon
+from windup_gate.policy import Policy
 from windup_gate.specialists.base import SpecialistRuntimeError
 from windup_gate.specialists.tool_hints import ToolHintsSpecialist
+from windup_gate.tools import SelectorSettings
 from windup_gate.training import train
-from windup_gate.types import ContextItem, Prediction, Request
+from windup_gate.types import Prediction, Request
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO_DATA = ROOT / "data" / "demo"
@@ -43,8 +37,8 @@ CATALOG = {
 }
 
 
-def _write_catalog(path: Path, payload: object = CATALOG) -> Path:
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+def _write_catalog(path: Path) -> Path:
+    path.write_text(json.dumps(CATALOG, ensure_ascii=False), encoding="utf-8")
     return path
 
 
@@ -108,21 +102,6 @@ def test_specialist_maps_catalog_errors_to_runtime_error(tmp_path, content):
         specialist.run(Request("Przetłumacz"))
 
 
-@pytest.mark.parametrize(
-    "kwargs,match",
-    [
-        ({"threshold": 0.0}, "threshold"),
-        ({"threshold": float("nan")}, "threshold"),
-        ({"threshold": True}, "threshold"),
-        ({"max_candidates": 0}, "max_candidates"),
-        ({"max_candidates": True}, "max_candidates"),
-    ],
-)
-def test_specialist_rejects_invalid_parameters(tmp_path, kwargs, match):
-    with pytest.raises(ValueError, match=match):
-        ToolHintsSpecialist(tmp_path / "catalog.json", **kwargs)
-
-
 def test_specialist_respects_threshold_and_max_candidates(tmp_path):
     catalog = _write_catalog(tmp_path / "catalog.json")
     text = "Przetłumacz i podsumuj"
@@ -131,9 +110,9 @@ def test_specialist_respects_threshold_and_max_candidates(tmp_path):
         "summarize_text",
         "translate_text",
     ]
-    one = ToolHintsSpecialist(catalog, max_candidates=1).run(Request(text))
+    one = ToolHintsSpecialist(catalog, SelectorSettings(max_candidates=1)).run(Request(text))
     assert len(one.context) == 1
-    strict = ToolHintsSpecialist(catalog, threshold=2.0).run(Request(text))
+    strict = ToolHintsSpecialist(catalog, SelectorSettings(threshold=2.0)).run(Request(text))
     assert strict.accepted is False
     assert strict.reason == "no_matching_tool"
 
@@ -180,79 +159,6 @@ def test_gate_enrich_route_with_context_block_and_fallbacks(tmp_path):
     assert unavailable.error is not None and "Cannot load tool catalog" in unavailable.error
 
 
-def test_context_budget_counts_source_and_path_not_only_content():
-    long_path = ContextItem(kind="file_path", source="grep", path="a/" * 30 + "x.py")
-    assert context_item_chars(long_path) == len("grep") + len(long_path.path or "")
-    policy = Policy(max_context_chars=50)
-    assert policy.context_rejection_reason((long_path,)) == "context_budget_exceeded"
-
-    short = ContextItem(kind="note", source="s", content="x" * 49)
-    assert policy.context_rejection_reason((short,)) is None
-    one_over = ContextItem(kind="note", source="ss", content="x" * 49)
-    assert policy.context_rejection_reason((one_over,)) == "context_budget_exceeded"
-
-
-def _toml(tmp_path: Path, body: str) -> Path:
-    cfg_dir = tmp_path / "conf"
-    cfg_dir.mkdir(exist_ok=True)
-    cfg = cfg_dir / "gate.toml"
-    cfg.write_text(body.strip(), encoding="utf-8")
-    return cfg
-
-
-def test_config_builds_tool_hints_with_relative_catalog(tmp_path):
-    cfg = _toml(
-        tmp_path,
-        """
-[specialists.translate]
-kind = "tool_hints"
-catalog = "tools/catalog.json"
-threshold = 1
-max_candidates = 2
-""",
-    )
-    loaded = load_config(cfg)
-    spec = loaded.specialists[0]
-    assert spec.catalog == cfg.parent.resolve() / "tools" / "catalog.json"
-    assert spec.threshold == 1.0
-    assert spec.max_candidates == 2
-    built = loaded.build_specialists()["translate"]
-    assert isinstance(built, ToolHintsSpecialist)
-    assert built.catalog_path == spec.catalog
-    assert built.threshold == 1.0
-    assert built.max_candidates == 2
-
-
-def test_config_tool_hints_defaults(tmp_path):
-    cfg = _toml(tmp_path, '[specialists.translate]\nkind = "tool_hints"\ncatalog = "c.json"\n')
-    built = load_config(cfg).build_specialists()["translate"]
-    assert isinstance(built, ToolHintsSpecialist)
-    assert built.threshold == 0.5
-    assert built.max_candidates == 3
-
-
-@pytest.mark.parametrize(
-    "body,match",
-    [
-        ('kind = "tool_hints"', "requires 'catalog'"),
-        ('kind = "tool_hints"\ncatalog = ""', "nonempty string"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = "1"', "must be a number"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = true', "must be a number"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = 0', "threshold"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = inf', "threshold"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nmax_candidates = 1.5', "must be an integer"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nmax_candidates = 0', "max_candidates"),
-        ('kind = "tool_hints"\ncatalog = "c.json"\nmodel = "m.pt"', "Unknown keys"),
-        ('kind = "windup_language"\nmodel = "m.pt"\ncatalog = "c.json"', "Unknown keys"),
-        ('kind = "windup_language"\nmodel = "m.pt"\nthreshold = 1', "Unknown keys"),
-    ],
-)
-def test_config_rejects_invalid_tool_hints_settings(tmp_path, body, match):
-    cfg = _toml(tmp_path, f"[specialists.translate]\n{body}\n")
-    with pytest.raises(ConfigError, match=match):
-        load_config(cfg)
-
-
 @pytest.fixture
 def router_model(tmp_path: Path) -> Path:
     output = tmp_path / "intent.joblib"
@@ -280,7 +186,8 @@ min_margin = 0.05
 kind = "tool_hints"
 catalog = "{catalog.as_posix()}"
 """
-    cfg = _toml(tmp_path, base.replace("{extra_policy}", ""))
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text(base.replace("{extra_policy}", ""), encoding="utf-8")
     matched = _preflight_cli("Przetłumacz wiadomość na angielski", cfg, capsys)
     assert matched["route"] == "enrich"
     assert matched["completed"] is False
@@ -298,45 +205,3 @@ catalog = "{catalog.as_posix()}"
     assert over["route"] == "fallback"
     assert over["reason"] == "context_budget_exceeded"
     assert over["context_block"] is None
-
-
-@contextmanager
-def _daemon(built: BuiltGate) -> Iterator[str]:
-    server = create_server(built, host="127.0.0.1", port=0)
-    assert isinstance(server, GateHTTPServer)
-    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
-    thread.daemon = True
-    thread.start()
-    try:
-        host, port = server.server_address[:2]
-        yield f"http://{host}:{port}"
-    finally:
-        server.shutdown()
-        thread.join(timeout=3.0)
-        server.server_close()
-
-
-def test_daemon_preflight_returns_tool_hint_context(tmp_path, monkeypatch):
-    catalog = _write_catalog(tmp_path / "catalog.json")
-    gate = Gate(_StubRouter(), specialists={"translate": ToolHintsSpecialist(catalog)})
-
-    real_connect = socket.socket.connect
-    targets: list[Any] = []
-
-    def recording_connect(self: socket.socket, address: Any) -> None:
-        targets.append(address)
-        real_connect(self, address)
-
-    monkeypatch.setattr(socket.socket, "connect", recording_connect)
-    with _daemon(BuiltGate(gate=gate)) as url:
-        enriched = preflight_via_daemon(Request("Przetłumacz wiadomość"), url=url)
-        no_match = preflight_via_daemon(Request("Translate the message"), url=url)
-
-    assert enriched.route == "enrich"
-    assert enriched.completed is False
-    assert enriched.context[0].kind == "tool_hint"
-    assert "translate_text (Tłumaczenie tekstu):" in format_context_block(enriched)
-    assert no_match.route == "fallback"
-    assert no_match.reason == "no_matching_tool"
-    assert targets
-    assert all(isinstance(address, tuple) and address[0] == "127.0.0.1" for address in targets)

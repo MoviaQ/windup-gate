@@ -128,13 +128,14 @@ def run_doctor(
                 )
             )
         for spec in config.specialists:
-            if not spec.enabled or spec.model is None:
+            if not spec.enabled or spec.settings is None:
                 continue
             name = f"specialist:{spec.label}"
-            if spec.model.is_file():
-                checks.append(_check(name, "ok", f"Weights found: {spec.model}"))
-            else:
-                checks.append(_check(name, "error", f"Weights not found: {spec.model}"))
+            for what, path in spec.settings.required_files():
+                if path.is_file():
+                    checks.append(_check(name, "ok", f"{what} found: {path}"))
+                else:
+                    checks.append(_check(name, "error", f"{what} not found: {path}"))
 
     checks.append(
         _directory_check(
