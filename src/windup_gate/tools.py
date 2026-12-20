@@ -48,9 +48,18 @@ class ToolSelection:
 
 def load_catalog(path: Path) -> tuple[Tool, ...]:
     try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
         raise ValueError(f"Cannot read tool catalog {path}: {exc}") from exc
+    return parse_catalog(text, source=str(path))
+
+
+def parse_catalog(text: str, *, source: str) -> tuple[Tool, ...]:
+    """Validate catalog JSON text; ``source`` names it in error messages."""
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Cannot read tool catalog {source}: {exc}") from exc
     raw_tools = payload.get("tools") if isinstance(payload, dict) else None
     if not isinstance(raw_tools, list) or not raw_tools:
         raise ValueError("Tool catalog must contain a nonempty 'tools' list")

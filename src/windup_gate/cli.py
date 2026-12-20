@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -96,14 +97,7 @@ def _apply_language_override(
     for spec in specialists:
         if spec.kind == "windup_language":
             matched = True
-            updated.append(
-                SpecialistConfig(
-                    label=spec.label,
-                    kind=spec.kind,
-                    enabled=spec.enabled,
-                    model=language_model,
-                )
-            )
+            updated.append(replace(spec, model=language_model))
         else:
             updated.append(spec)
     if not matched:

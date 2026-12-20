@@ -88,11 +88,23 @@ interfejs powinno zaktualizować tę sekcję):
 - `serialize_decision(decision)` konwertuje `Decision` (w tym `Path`) do słownika JSON.
 - `WindupLanguageSpecialist(model_path)` implementuje `LocalSpecialist` (`mode="solve"`)
   oraz zachowuje `predict(text) -> LanguagePrediction` (leniwe ładowanie).
+- `ToolHintsSpecialist(catalog_path, *, threshold=0.5, max_candidates=3)`
+  (`specialists/tool_hints.py`, `name="tool_hints"`, `mode="enrich"`): przy pierwszym `run()`
+  wczytuje katalog JSON (`tools.parse_catalog`) i buduje `ToolSelector`; każde trafienie to
+  `ContextItem(kind="tool_hint", source="tool_hints", content="<id> (<name>): <description>",
+  score=<liczba dopasowanych słów kluczowych, nie prawdopodobieństwo>)`, `reason="matched_keywords"`.
+  Brak trafień → abstynencja `reason="no_matching_tool"`; błąd pliku/JSON/walidacji katalogu →
+  `SpecialistRuntimeError("Cannot load tool catalog ...")` (w `Gate`: `fallback`
+  `specialist_unavailable`). `model_version` to `tool-catalog-sha256-<hash pliku>`. Nigdy nie
+  uruchamia narzędzia.
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
   (domyślnie `min(0.4, min_score)` oraz `min(0.08, min_margin)`, zawsze `<=` odpowiedniego
-  progu `solve`), budżet kontekstu (`context_rejection_reason`), konfigurowalna etykieta
+  progu `solve`), budżet kontekstu (`context_rejection_reason`; każda pozycja liczy się jako
+  `context_item_chars(item) = len(content) + len(source) + len(path or "")`, bo `source` i `path`
+  trafiają do nagłówka `context_block` — długie ścieżki nie obchodzą `max_context_chars`; `kind`,
+  linie i `score` mają stałą, krótką postać i nie są liczone), konfigurowalna etykieta
   abstynencji i opcjonalna lista dozwolonych klas.
 - `load_splits(directory, *, allowed_labels=None)` wylicza dynamicznie zbiór klas z `train`
   (min. 2 klasy) i wymusza spójność z `validation`/`test` bez stałej 5-tki `LABELS`.
@@ -109,7 +121,11 @@ interfejs powinno zaktualizować tę sekcję):
 - Artefakty modeli mają `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany) i `artifact_kind`;
   stare artefakty schema 1 i 2 bez pól `labels`/`artifact_kind` nadal się wczytują.
 - `config.py`: `load_config(path) -> GateConfig` (wbudowane `tomllib`, ścieżki względne rozwiązywane
-  względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, rejestr `SPECIALIST_FACTORIES`,
+  względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, rejestr `SPECIALIST_FACTORIES`
+  z rodzajami `windup_language` (klucz `model`, wymagany) i `tool_hints` (klucze `catalog` —
+  wymagany, `threshold` — liczba > 0, domyślnie 0.5, `max_candidates` — liczba całkowita >= 1,
+  domyślnie 3); klucz innego rodzaju w sekcji specjalisty jest odrzucany jako `Unknown keys`.
+  sekcja `[specialists.<etykieta>]` musi używać etykiety routera, np. `translate`;
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
   (z walidacją etykiet specjalistów i polityki względem `router.labels`).
 - CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--socket PATH | --url http://127.0.0.1:PORT] [--timeout SEC] [--include-context-block] [--telemetry-log PATH] [--telemetry-no-text] [--telemetry-keep-paths]`, `serve [--config gate.toml] [--host 127.0.0.1 --port 8765 | --socket PATH] [--telemetry-log PATH] [--telemetry-no-text] [--telemetry-keep-paths]`, `export-logs [--input PATH] [--output PATH] [--source STR] [--default-label STR] [--limit N] [--force]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.

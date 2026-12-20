@@ -31,7 +31,12 @@ _POLICY_KEYS = frozenset(
         "allowed_labels",
     }
 )
-_SPECIALIST_KEYS = frozenset({"enabled", "kind", "model"})
+_COMMON_SPECIALIST_KEYS = frozenset({"enabled", "kind"})
+# Keys each specialist kind accepts on top of the common ones.
+_SPECIALIST_KIND_KEYS: dict[str, frozenset[str]] = {
+    "windup_language": frozenset({"model"}),
+    "tool_hints": frozenset({"catalog", "threshold", "max_candidates"}),
+}
 
 
 class ConfigError(ValueError):
@@ -44,6 +49,9 @@ class SpecialistConfig:
     kind: str
     enabled: bool = True
     model: Path | None = None
+    catalog: Path | None = None
+    threshold: float | None = None
+    max_candidates: int | None = None
 
 
 @dataclass(frozen=True)
@@ -65,8 +73,30 @@ def _build_windup_language(spec: SpecialistConfig) -> LocalSpecialist:
     return WindupLanguageSpecialist(spec.model)
 
 
+def _build_tool_hints(spec: SpecialistConfig) -> LocalSpecialist:
+    if spec.catalog is None:
+        raise ConfigError(f"[specialists.{spec.label}] with kind='tool_hints' requires 'catalog'")
+    from windup_gate.specialists.tool_hints import (
+        DEFAULT_MAX_CANDIDATES,
+        DEFAULT_THRESHOLD,
+        ToolHintsSpecialist,
+    )
+
+    try:
+        return ToolHintsSpecialist(
+            spec.catalog,
+            threshold=DEFAULT_THRESHOLD if spec.threshold is None else spec.threshold,
+            max_candidates=(
+                DEFAULT_MAX_CANDIDATES if spec.max_candidates is None else spec.max_candidates
+            ),
+        )
+    except ValueError as exc:
+        raise ConfigError(f"[specialists.{spec.label}]: {exc}") from exc
+
+
 SPECIALIST_FACTORIES: dict[str, SpecialistFactory] = {
     "windup_language": _build_windup_language,
+    "tool_hints": _build_tool_hints,
 }
 
 
@@ -160,23 +190,47 @@ def _parse_specialists(raw: Mapping[str, Any], base_dir: Path) -> tuple[Speciali
     specs: list[SpecialistConfig] = []
     for label, item in raw.items():
         _require_nonempty_str("specialist label", label)
-        table = _require_table(f"[specialists.{label}]", item)
-        _reject_unknown_keys(f"[specialists.{label}]", table, _SPECIALIST_KEYS)
-        enabled = table.get("enabled", True)
-        if not isinstance(enabled, bool):
-            raise ConfigError(f"[specialists.{label}].enabled must be a boolean")
-        kind = _require_nonempty_str(f"[specialists.{label}].kind", table.get("kind"))
+        section = f"[specialists.{label}]"
+        table = _require_table(section, item)
+        kind = _require_nonempty_str(f"{section}.kind", table.get("kind"))
         if kind not in SPECIALIST_FACTORIES:
             raise ConfigError(
-                f"Unsupported specialist kind {kind!r} in [specialists.{label}]; "
+                f"Unsupported specialist kind {kind!r} in {section}; "
                 f"supported: {sorted(SPECIALIST_FACTORIES)}"
             )
-        model_path: Path | None = None
-        if "model" in table:
-            model_path = _resolve_path(
-                base_dir, _require_nonempty_str(f"[specialists.{label}].model", table["model"])
+        kind_keys = _SPECIALIST_KIND_KEYS.get(kind, frozenset())
+        _reject_unknown_keys(section, table, _COMMON_SPECIALIST_KEYS | kind_keys)
+        enabled = table.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ConfigError(f"{section}.enabled must be a boolean")
+        paths: dict[str, Path] = {}
+        for key in ("model", "catalog"):
+            if key in table:
+                value = _require_nonempty_str(f"{section}.{key}", table[key])
+                paths[key] = _resolve_path(base_dir, value)
+        threshold: float | None = None
+        if "threshold" in table:
+            value = table["threshold"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ConfigError(f"{section}.threshold must be a number")
+            threshold = float(value)
+        max_candidates: int | None = None
+        if "max_candidates" in table:
+            value = table["max_candidates"]
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ConfigError(f"{section}.max_candidates must be an integer")
+            max_candidates = value
+        specs.append(
+            SpecialistConfig(
+                label=label,
+                kind=kind,
+                enabled=enabled,
+                model=paths.get("model"),
+                catalog=paths.get("catalog"),
+                threshold=threshold,
+                max_candidates=max_candidates,
             )
-        specs.append(SpecialistConfig(label=label, kind=kind, enabled=enabled, model=model_path))
+        )
     return tuple(specs)
 
 

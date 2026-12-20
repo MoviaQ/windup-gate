@@ -20,6 +20,15 @@ def _require_positive_int(name: str, value: int) -> None:
         raise ValueError(f"{name} must be a positive integer")
 
 
+def context_item_chars(item: ContextItem) -> int:
+    """Characters an item adds to the caller's prompt: content plus source and path.
+
+    ``path`` and ``source`` are rendered in the context block header, so counting only
+    ``content`` would let long paths bypass ``max_context_chars``.
+    """
+    return len(item.content) + len(item.source) + len(item.path or "")
+
+
 @dataclass(frozen=True)
 class Policy:
     min_score: float = 0.6
@@ -95,6 +104,6 @@ class Policy:
     def context_rejection_reason(self, items: Sequence[ContextItem]) -> str | None:
         if len(items) > self.max_context_items:
             return "context_too_many_items"
-        if sum(len(item.content) for item in items) > self.max_context_chars:
+        if sum(context_item_chars(item) for item in items) > self.max_context_chars:
             return "context_budget_exceeded"
         return None
