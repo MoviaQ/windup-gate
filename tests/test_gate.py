@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from windup_gate.gate import Gate
-from windup_gate.policy import Policy
+from windup_gate.policy import Policy, context_item_chars
 from windup_gate.specialists.base import SpecialistInputError, SpecialistRuntimeError
 from windup_gate.types import (
     LEGACY_V1_LABELS,
@@ -451,3 +451,15 @@ def test_decision_and_context_item_invariants_and_path_serialization(tmp_path):
     assert decoded["request"]["extra"]["nested"] == str(tmp_path / "a.py")
     assert decoded["route"] == "enrich"
     assert decoded["context"][0]["path"] == "src/app.py"
+
+
+def test_context_budget_counts_source_and_path_not_only_content():
+    long_path = ContextItem(kind="file_path", source="grep", path="a/" * 30 + "x.py")
+    assert context_item_chars(long_path) == len("grep") + len(long_path.path or "")
+    policy = Policy(max_context_chars=50)
+    assert policy.context_rejection_reason((long_path,)) == "context_budget_exceeded"
+
+    short = ContextItem(kind="note", source="s", content="x" * 49)
+    assert policy.context_rejection_reason((short,)) is None
+    one_over = ContextItem(kind="note", source="ss", content="x" * 49)
+    assert policy.context_rejection_reason((one_over,)) == "context_budget_exceeded"

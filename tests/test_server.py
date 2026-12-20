@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import signal
+import socket
 import socketserver
 import stat
 import subprocess
@@ -18,7 +19,7 @@ from typing import Any, get_args
 
 import pytest
 
-from windup_gate.cli import main
+from windup_gate.cli import format_context_block, main
 from windup_gate.config import BuiltGate
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
@@ -35,6 +36,7 @@ from windup_gate.server import (
     validate_loopback_url,
 )
 from windup_gate.specialists.base import SpecialistRuntimeError
+from windup_gate.specialists.tool_hints import ToolHintsSpecialist
 from windup_gate.types import (
     _CONTEXT_KINDS,
     _ROUTES,
@@ -948,3 +950,47 @@ def test_oversized_content_length_digits_get_a_response(token, expected, capsys)
         finally:
             conn.close()
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_daemon_preflight_returns_tool_hint_context(tmp_path, monkeypatch):
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(
+        json.dumps(
+            {
+                "tools": [
+                    {
+                        "id": "translate_text",
+                        "name": "Tłumaczenie tekstu",
+                        "description": "Przetłumaczenie tekstu z jednego języka na inny.",
+                        "keywords": ["przetłumacz*"],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    gate = Gate(_StubRouter("translate"), specialists={"translate": ToolHintsSpecialist(catalog)})
+
+    real_connect = socket.socket.connect
+    targets: list[Any] = []
+
+    def recording_connect(self: socket.socket, address: Any) -> None:
+        targets.append(address)
+        real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", recording_connect)
+    with _running_server(BuiltGate(gate=gate)) as server:
+        assert isinstance(server, GateHTTPServer)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        enriched = preflight_via_daemon(Request("Przetłumacz wiadomość"), url=url)
+        no_match = preflight_via_daemon(Request("Translate the message"), url=url)
+
+    assert enriched.route == "enrich"
+    assert enriched.completed is False
+    assert enriched.handler == "tool_hints"
+    assert enriched.context[0].kind == "tool_hint"
+    assert "translate_text (Tłumaczenie tekstu):" in format_context_block(enriched)
+    assert no_match.route == "fallback"
+    assert no_match.reason == "no_matching_tool"
+    assert targets
+    assert all(isinstance(address, tuple) and address[0] == "127.0.0.1" for address in targets)

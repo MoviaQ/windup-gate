@@ -4,7 +4,9 @@ This module only suggests catalog IDs. It never executes a tool, calls an API or
 marks a task as completed.
 """
 
+import hashlib
 import json
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -46,11 +48,64 @@ class ToolSelection:
     reason: str
 
 
-def load_catalog(path: Path) -> tuple[Tool, ...]:
+DEFAULT_THRESHOLD = 0.5
+DEFAULT_MAX_CANDIDATES = 3
+
+
+@dataclass(frozen=True)
+class SelectorSettings:
+    """Validated ``ToolSelector`` parameters: the single place their rules live."""
+
+    threshold: float = DEFAULT_THRESHOLD
+    max_candidates: int = DEFAULT_MAX_CANDIDATES
+
+    def __post_init__(self) -> None:
+        threshold = self.threshold
+        if (
+            isinstance(threshold, bool)
+            or not isinstance(threshold, (int, float))
+            or not math.isfinite(threshold)
+            or threshold <= 0
+        ):
+            raise ValueError("threshold must be a finite number greater than 0")
+        max_candidates = self.max_candidates
+        if (
+            isinstance(max_candidates, bool)
+            or not isinstance(max_candidates, int)
+            or max_candidates < 1
+        ):
+            raise ValueError("max_candidates must be a positive integer")
+        object.__setattr__(self, "threshold", float(threshold))
+
+
+DEFAULT_SELECTOR_SETTINGS = SelectorSettings()
+
+
+@dataclass(frozen=True)
+class Catalog:
+    tools: tuple[Tool, ...]
+    sha256: str
+
+
+def read_catalog(path: Path) -> Catalog:
+    """Read and validate a catalog file, hashing exactly the bytes that were parsed."""
     try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raw = Path(path).read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeError) as exc:
         raise ValueError(f"Cannot read tool catalog {path}: {exc}") from exc
+    return Catalog(_parse_catalog(text, source=str(path)), hashlib.sha256(raw).hexdigest())
+
+
+def load_catalog(path: Path) -> tuple[Tool, ...]:
+    return read_catalog(path).tools
+
+
+def _parse_catalog(text: str, *, source: str) -> tuple[Tool, ...]:
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Cannot read tool catalog {source}: {exc}") from exc
     raw_tools = payload.get("tools") if isinstance(payload, dict) else None
     if not isinstance(raw_tools, list) or not raw_tools:
         raise ValueError("Tool catalog must contain a nonempty 'tools' list")
@@ -159,14 +214,19 @@ def _pattern_matches(text: str, pattern: re.Pattern[str] | None) -> bool:
 
 
 class ToolSelector:
-    def __init__(self, tools: Sequence[Tool], *, threshold: float = 0.5, max_candidates: int = 3):
+    def __init__(
+        self,
+        tools: Sequence[Tool],
+        *,
+        threshold: float = DEFAULT_THRESHOLD,
+        max_candidates: int = DEFAULT_MAX_CANDIDATES,
+    ):
         if not tools:
             raise ValueError("tools must not be empty")
-        if threshold <= 0 or max_candidates < 1:
-            raise ValueError("threshold must be positive and max_candidates positive")
+        settings = SelectorSettings(threshold, max_candidates)
         self.tools = tuple(tools)
-        self.threshold = threshold
-        self.max_candidates = max_candidates
+        self.threshold = settings.threshold
+        self.max_candidates = settings.max_candidates
         self._compiled: tuple[tuple[Tool, tuple[tuple[str, re.Pattern[str] | None], ...]], ...] = (
             tuple(
                 (tool, tuple((keyword, _compile_keyword(keyword)) for keyword in tool.keywords))

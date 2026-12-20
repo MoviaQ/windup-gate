@@ -234,3 +234,26 @@ def test_doctor_import_does_not_load_heavy_modules(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == []
+
+
+def test_doctor_checks_tool_hints_catalog(tmp_path, model):
+    catalog = tmp_path / "catalog.json"
+    extra = f'\n[specialists.translate]\nkind = "tool_hints"\ncatalog = "{catalog.as_posix()}"\n'
+    cfg = _write_config(tmp_path / "gate.toml", model, extra)
+
+    missing = _by_name(run_doctor(cfg, private_dir=tmp_path / "no-private"))
+    assert missing["specialist:translate"]["status"] == "error"
+    assert "Tool catalog not found" in missing["specialist:translate"]["detail"]
+
+    catalog.write_text('{"tools": []}', encoding="utf-8")
+    broken = _by_name(run_doctor(cfg, private_dir=tmp_path / "no-private"))
+    assert broken["specialist:translate"]["status"] == "error"
+    assert "nonempty 'tools' list" in broken["specialist:translate"]["detail"]
+
+    catalog.write_text(
+        '{"tools": [{"id": "t", "name": "T", "description": "d", "keywords": ["k"]}]}',
+        encoding="utf-8",
+    )
+    present = _by_name(run_doctor(cfg, private_dir=tmp_path / "no-private"))
+    assert present["specialist:translate"]["status"] == "ok"
+    assert "Tool catalog valid" in present["specialist:translate"]["detail"]

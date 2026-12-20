@@ -461,7 +461,7 @@ kind = "windup_language"
 
 
 def test_cli_preflight_enrich_route_through_real_gate(artifact, tmp_path, capsys, monkeypatch):
-    from windup_gate.config import SPECIALIST_FACTORIES
+    from windup_gate.config import SPECIALIST_KINDS, LanguageSettings, SpecialistKind
     from windup_gate.types import SpecialistMode, SpecialistOutcome
 
     class StubEnrich:
@@ -491,7 +491,11 @@ def test_cli_preflight_enrich_route_through_real_gate(artifact, tmp_path, capsys
                 ),
             )
 
-    monkeypatch.setitem(SPECIALIST_FACTORIES, "stub_enrich", lambda spec: StubEnrich())
+    monkeypatch.setitem(
+        SPECIALIST_KINDS,
+        "stub_enrich",
+        SpecialistKind(frozenset(), lambda *_: LanguageSettings(), lambda spec: StubEnrich()),
+    )
     cfg = tmp_path / "gate.toml"
     cfg.write_text(
         f"""
