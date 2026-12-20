@@ -112,6 +112,10 @@ class IntentClassifier:
         metadata.setdefault("labels", sorted(base_labels))
         return cls(pipeline, base_pipeline, metadata)
 
+    @property
+    def model_version(self) -> str:
+        return self.metadata["model_version"]
+
     def predict(self, text: str) -> Prediction:
         features = self.base_pipeline.named_steps["tfidf"].transform([text])
         probabilities = self.pipeline.predict_proba([text])[0]
@@ -125,7 +129,7 @@ class IntentClassifier:
             label=label,
             score=scores[label],
             margin=scores[label] - scores[ranked[1]],
-            model_version=self.metadata["model_version"],
+            model_version=self.model_version,
             scores=scores,
             has_features=bool(features.nnz),
             score_kind=self.metadata["score_kind"],

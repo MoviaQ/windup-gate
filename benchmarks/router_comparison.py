@@ -72,7 +72,7 @@ def compare(rows: list[Example], model: IntentClassifier) -> dict[str, Any]:
     routers: dict[str, Router] = {
         "tfidf": model,
         "rules": KeywordRuleRouter(),
-        "hybrid": HybridRouter(model, model_version=model.metadata["model_version"]),
+        "hybrid": HybridRouter(model),
     }
     results = {name: measure(router, rows) for name, router in routers.items()}
     differences = []
@@ -95,7 +95,7 @@ def compare(rows: list[Example], model: IntentClassifier) -> dict[str, Any]:
         if record["predicted"] != row.label
     ]
     return {
-        "model_version": model.metadata["model_version"],
+        "model_version": model.model_version,
         "routers": {name: metrics for name, (metrics, _) in results.items()},
         "tfidf_vs_hybrid": differences,
         "hybrid_errors": hybrid_errors,

@@ -15,6 +15,8 @@ NEGATED = "Nie tłumacz tego"
 
 
 class FakeModel:
+    model_version = "fake-ml"
+
     def __init__(self, labels: tuple[str, ...] = LEGACY_V1_LABELS):
         self.labels = labels
         self.seen: list[str] = []
@@ -22,10 +24,6 @@ class FakeModel:
     def predict(self, text: str) -> Prediction:
         self.seen.append(text)
         return Prediction("summarize", 0.7, 0.4, "fake-ml", {"summarize": 0.7})
-
-
-def _hybrid(model: FakeModel) -> HybridRouter:
-    return HybridRouter(model, model_version="fake-ml")
 
 
 def test_rule_match_is_not_reported_as_probability():
@@ -62,6 +60,11 @@ def test_rule_match_passes_the_strictest_thresholds():
     assert policy.rejection_reason(KeywordRuleRouter().predict(SINGLE)) is None
 
 
+def test_rule_match_still_obeys_allowed_labels():
+    policy = Policy(allowed_labels=("summarize", "other"))
+    assert policy.rejection_reason(KeywordRuleRouter().predict(SINGLE)) == "unsupported_intent"
+
+
 def test_gate_with_rules_router_assists_and_falls_back():
     gate = Gate(KeywordRuleRouter())
     assert gate.analyze(Request(SINGLE)).route == "assist"
@@ -70,7 +73,7 @@ def test_gate_with_rules_router_assists_and_falls_back():
 
 def test_hybrid_uses_unambiguous_rule_without_calling_model():
     model = FakeModel()
-    prediction = _hybrid(model).predict(SINGLE)
+    prediction = HybridRouter(model).predict(SINGLE)
     assert (prediction.label, prediction.score_kind) == ("translate", "rule_match")
     assert model.seen == []
 
@@ -78,7 +81,7 @@ def test_hybrid_uses_unambiguous_rule_without_calling_model():
 @pytest.mark.parametrize("text", [NO_MATCH, CONFLICT])
 def test_hybrid_delegates_to_model(text: str):
     model = FakeModel()
-    prediction = _hybrid(model).predict(text)
+    prediction = HybridRouter(model).predict(text)
     assert (prediction.label, prediction.score) == ("summarize", 0.7)
     assert prediction.score_kind == "uncalibrated_probability"
     assert model.seen == [text]
@@ -86,13 +89,13 @@ def test_hybrid_delegates_to_model(text: str):
 
 def test_hybrid_does_not_let_model_override_a_negation():
     model = FakeModel()
-    prediction = _hybrid(model).predict(NEGATED)
+    prediction = HybridRouter(model).predict(NEGATED)
     assert Policy().rejection_reason(prediction) == "unsupported_intent"
     assert model.seen == []
 
 
 def test_hybrid_has_one_model_version_for_both_branches():
-    router = _hybrid(FakeModel())
+    router = HybridRouter(FakeModel())
     expected = f"hybrid({RULES_VERSION}+fake-ml)"
     assert router.predict(SINGLE).model_version == expected
     assert router.predict(NO_MATCH).model_version == expected
@@ -101,4 +104,4 @@ def test_hybrid_has_one_model_version_for_both_branches():
 
 def test_hybrid_rejects_model_with_different_labels():
     with pytest.raises(ValueError, match="same labels"):
-        _hybrid(FakeModel(("other", "code_search")))
+        HybridRouter(FakeModel(("other", "code_search")))

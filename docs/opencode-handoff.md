@@ -62,12 +62,12 @@ Stan bieżący po wdrożeniu kontraktu v2 w WG-017 (każde kolejne zadanie modyf
 interfejs powinno zaktualizować tę sekcję):
 
 - `Request(text, target_text=None, requires_history=False, workspace=None, extra={})`.
-- Wymienny `Router` udostępnia `labels: tuple[str, ...]` i `predict(text) -> Prediction`.
+- Wymienny `Router` udostępnia `labels: tuple[str, ...]`, `model_version: str` i `predict(text) -> Prediction`.
   `Gate` automatycznie zasila `Policy.allowed_labels` z `router.labels`, jeśli polityka nie
   podała własnej listy.
 - `router.py`: `KeywordRuleRouter` (`score_kind="rule_match"`; 1.0 to jedno dopasowane zadanie,
   nie prawdopodobieństwo, progi go nie filtrują; abstynencję `Policy` zawsze odrzuca) oraz
-  `HybridRouter(model, model_version=...)` (jednoznaczna reguła, przy braku dopasowania lub
+  `HybridRouter(model)` (jednoznaczna reguła, przy braku dopasowania lub
   konflikcie model, przy negacji abstynencja). `gate.toml`: `[router] kind = "tfidf" | "rules" |
   "hybrid"` (domyślnie `"tfidf"`; `"rules"` nie przyjmuje `model` ani `--model`).
   [Raport](../reports/hybrid-router-validation.md).

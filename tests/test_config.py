@@ -3,6 +3,7 @@
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -10,7 +11,7 @@ from windup_gate.cli import main
 from windup_gate.config import ConfigError, GateConfig, SpecialistConfig, build_gate, load_config
 from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.training import train
-from windup_gate.types import Request
+from windup_gate.types import Request, RouterKind
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -202,7 +203,7 @@ def test_invalid_router_section_is_rejected(tmp_path, body, message):
 
 def test_unknown_router_kind_is_rejected_when_building_directly():
     with pytest.raises(ConfigError, match="kind"):
-        build_gate(GateConfig(router_kind="magic"))
+        build_gate(GateConfig(router_kind=cast(RouterKind, "magic")))
 
 
 def test_rules_router_builds_without_model_or_sklearn(tmp_path):

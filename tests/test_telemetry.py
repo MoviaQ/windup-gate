@@ -29,6 +29,8 @@ from windup_gate.types import (
 class _StubRouter:
     labels: tuple[str, ...] = LEGACY_V1_LABELS
 
+    model_version = "stub-v1"
+
     def __init__(self, label: str = "code_help", score: float = 0.85, margin: float = 0.5) -> None:
         self._prediction = Prediction(label, score, margin, "stub-v1", {label: score}, True)
 
