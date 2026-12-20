@@ -6,7 +6,8 @@ załadowany router oraz leniwie rozgrzanych specjalistów (np. `windup-language-
 czemu kolejne wywołania nie ponoszą kosztu zimnego startu PyTorch ani scikit-learn.
 
 Dokument zawiera gotowe przykłady konfiguracji projektu — **nie modyfikujemy** globalnej
-konfiguracji systemu ani narzędzi użytkownika.
+konfiguracji systemu ani narzędzi użytkownika. Wzorcowa konfiguracja lokalna to
+[`gate.toml.example`](../gate.toml.example) (skopiuj jako `gate.toml`).
 
 ## 1. Uruchomienie lokalnego daemona
 
@@ -141,65 +142,40 @@ wypisuje diagnostykę na `stderr`, a na `stdout` zwraca jawny `Decision` z `rout
 (`reason: "daemon_unavailable"`, `"daemon_timeout"` lub `"daemon_protocol_error"`,
 `handler: null`, `completed: false`) i nienaruszonym oryginalnym promptem w `request`.
 
+### Telemetria w trybie daemona
+
+Przy połączeniu `--socket` albo `--url` telemetria działa po stronie **daemona**
+uruchomionego z `serve --telemetry-log PATH` (opcjonalnie `--telemetry-no-text` i
+`--telemetry-keep-paths`), a **nie** po stronie klienta `preflight --socket`. Klient
+przesyła tylko żądanie i nie zapisuje lokalnie logów; CLI odrzuca połączenie flag
+`--telemetry-log`/`--telemetry-no-text`/`--telemetry-keep-paths` (oraz `--config`,
+`--model`, `--language-model` i flag polityki) z `--socket`/`--url`. Zapisane logi można
+przygotować do ręcznego etykietowania przez `windup-gate export-logs` (domyślnie z
+`data/private/logs.jsonl`).
+
 ## 4. Przykład hooka `UserPromptSubmit` (np. Claude Code / narzędzia agentowe)
 
-Poniższy przykład pokazuje bezpieczny skrypt hooka projektu (zapisany lokalnie jako
+Poniższy przykład pokazuje bezpieczny skrypt hooka projektu (skopiowany lokalnie jako
 `.claude/hooks/windup-gate-preflight.sh` i podpięty w lokalnym `.claude/settings.local.json`,
-bez dotykania globalnych ustawień w `~/.claude/`).
+bez dotykania globalnych ustawień w `~/.claude/`). Źródło szablonu:
+[`examples/windup-gate-preflight.sh`](../examples/windup-gate-preflight.sh).
 
 ### Skrypt hooka (`.claude/hooks/windup-gate-preflight.sh`)
 
+Szablon jest wykonywalny i domyślnie działa fail-open: gdy brakuje binarnego CLI, daemona
+albo poprawnego JSON, kończy się kodem `0` i nic nie wypisuje. Prompt przekazuje po `--`
+jako osobny argument (`-- "$PROMPT"`), więc wartości zaczynające się od `-` nie są
+interpretowane jako flagi CLI. Dla `route == "enrich"` wypisuje wyłącznie zweryfikowany
+`context_block`; dla pozostałych tras nie wstrzykuje niczego.
+
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
-
-PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
-GATE_BIN="$PROJECT_DIR/.venv/bin/windup-gate"
-SOCK_PATH="${WINDUP_GATE_SOCKET:-${XDG_RUNTIME_DIR:-$HOME/.cache/windup-gate}/gate.sock}"
-
-[ -x "$GATE_BIN" ] || exit 0
-PAYLOAD="$(cat)"
-
-PROMPT="$(printf '%s' "$PAYLOAD" | python3 -c '
-import json, sys
-try:
-    print(json.load(sys.stdin).get("prompt", ""))
-except Exception:
-    pass
-')"
-WORKSPACE="$(printf '%s' "$PAYLOAD" | python3 -c '
-import json, sys
-try:
-    print(json.load(sys.stdin).get("cwd", ""))
-except Exception:
-    pass
-')"
-
-[ -n "$PROMPT" ] || exit 0
-
-# Szybkie zapytanie do lokalnego daemona; `--` chroni prompty zaczynające się od `-`.
-DECISION="$(
-  "$GATE_BIN" preflight \
-    ${WORKSPACE:+--workspace "$WORKSPACE"} \
-    --socket "$SOCK_PATH" \
-    --timeout 1.5 \
-    --include-context-block \
-    -- "$PROMPT" 2>/dev/null || true
-)"
-
-[ -z "$DECISION" ] && exit 0
-
-# Wstrzykuj wyłącznie zweryfikowany context_block dla route == "enrich".
-printf '%s' "$DECISION" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-if data.get("route") == "enrich" and data.get("context_block"):
-    print(data["context_block"])
-'
+mkdir -p .claude/hooks
+cp examples/windup-gate-preflight.sh .claude/hooks/windup-gate-preflight.sh
+chmod +x .claude/hooks/windup-gate-preflight.sh
 ```
+
+Skrypt czyta `CLAUDE_PROJECT_DIR` (w razie braku `$PWD`), `WINDUP_GATE_SOCKET` (domyślnie
+`${XDG_RUNTIME_DIR:-$HOME/.cache/windup-gate}/gate.sock`) i opcjonalnie `WINDUP_GATE_BIN`.
 
 ### Lokalna konfiguracja projektu (`.claude/settings.local.json`)
 
@@ -230,8 +206,8 @@ Wskazówka wydajnościowa:
 ## 5. Pomiar latencji: ciepły daemon vs zimne CLI
 
 Pomiar wykonany lokalnie (2026-12-14, macOS arm64, Python 3.13.5, `models/intent.joblib`
-+ rzeczywiste lokalne wagi `windup-language-recog/model.pt`, bez sieci, prompt
-`Jaki to język?` + tekst docelowy po polsku):
++ ówczesny lokalny checkpoint `.pt` (67,9 MB, przed przejściem upstream na `.npz`),
+bez sieci, prompt `Jaki to język?` + tekst docelowy po polsku):
 
 | Ścieżka | Powtórzenia (n) | Mediana | p95 / maks. | Uwagi |
 |---|---:|---:|---:|---|
