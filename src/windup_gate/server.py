@@ -24,7 +24,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from windup_gate.config import BuiltGate
-from windup_gate.specialists.base import WarmableSpecialist
+from windup_gate.specialists.base import SpecialistError, WarmableSpecialist
 from windup_gate.types import (
     Decision,
     Request,
@@ -41,6 +41,7 @@ DEFAULT_CLIENT_TIMEOUT = 2.0
 DEFAULT_REQUEST_TIMEOUT = 10.0
 DEFAULT_LOCK_TIMEOUT = 5.0
 MAX_CLIENT_RESPONSE_BYTES = 512 * 1024
+_REFLECTION_ERROR = "Daemon response repeats the auth token"
 
 
 def _reject_json_constant(token: str) -> Any:
@@ -109,6 +110,14 @@ def read_auth_token(env_name: str) -> str:
     return _validate_auth_token(token)
 
 
+def _check_tcp_auth(token: str | None, socket_path: Path | None) -> None:
+    if token is None:
+        return
+    _validate_auth_token(token)
+    if socket_path is not None:
+        raise ValueError("auth_token applies to TCP only; Unix sockets use permissions")
+
+
 def _parse_content_length(raw: str | None) -> int | None:
     """Return the declared body length, or None when missing or malformed."""
     if raw is None or not raw.isascii() or not raw.isdigit() or len(raw) > 18:
@@ -153,18 +162,19 @@ class GateService:
     def warmup(self) -> None:
         """Warm each capable specialist once; failures are reported and never raised."""
         for label, specialist in self.built.gate.specialists.items():
-            if not isinstance(specialist, WarmableSpecialist):
-                continue
-            try:
-                with self._lock:
-                    specialist.warmup()
-            except ValueError as exc:
-                detail = f"{type(exc).__name__}: {exc}"
-            except Exception as exc:  # noqa: BLE001 - warmup must not kill the daemon
-                detail = type(exc).__name__  # unexpected messages may carry sensitive data
-            else:
-                continue
-            print(f"Warmup of {label!r} failed: {detail}", file=sys.stderr, flush=True)
+            if isinstance(specialist, WarmableSpecialist):
+                self._warm_one(label, specialist)
+
+    def _warm_one(self, label: str, specialist: WarmableSpecialist) -> None:
+        try:
+            with self._lock:
+                specialist.warmup()
+            return
+        except SpecialistError as exc:
+            detail = f"{type(exc).__name__}: {exc}"
+        except Exception as exc:  # noqa: BLE001 - warmup must not kill the daemon
+            detail = type(exc).__name__  # unexpected messages may carry sensitive data
+        print(f"Warmup of {label!r} failed: {detail}", file=sys.stderr, flush=True)
 
     def analyze(self, request: Request) -> Decision:
         if not self._lock.acquire(timeout=self.lock_timeout):
@@ -401,10 +411,7 @@ def create_server(
     """Create a loopback TCP or Unix-socket server backed by a loaded BuiltGate."""
     timeout = _validate_positive_timeout("request_timeout", request_timeout)
     service = GateService(built, lock_timeout=lock_timeout)
-    if auth_token is not None:
-        _validate_auth_token(auth_token)
-        if socket_path is not None:
-            raise ValueError("auth_token applies to TCP only; Unix sockets use permissions")
+    _check_tcp_auth(auth_token, socket_path)
     if socket_path is not None:
         return GateUnixServer(service, socket_path, request_timeout=timeout)
     safe_host = validate_loopback_host(host)
@@ -474,6 +481,7 @@ class _UnixTarget:
     socket_path: Path
     timeout: float
     base_path: str = ""
+    auth_token: None = None
 
     def open_connection(self) -> http.client.HTTPConnection:
         return _UnixHTTPConnection(self.socket_path, timeout=self.timeout)
@@ -486,17 +494,14 @@ def _parse_daemon_target(
     *, url: str | None, socket_path: Path | None, timeout: float, auth_token: str | None
 ) -> DaemonTarget:
     valid_timeout = _validate_positive_timeout("timeout", timeout)
+    _check_tcp_auth(auth_token, socket_path)
     if socket_path is not None:
         if url is not None:
             raise ValueError("Provide either url or socket_path, not both")
-        if auth_token is not None:
-            raise ValueError("auth_token applies to TCP only; Unix sockets use permissions")
         return _UnixTarget(socket_path=Path(socket_path), timeout=valid_timeout)
     if url is None:
         raise ValueError("Provide either url or socket_path")
     host, port, base_path = validate_loopback_url(url)
-    if auth_token is not None:
-        _validate_auth_token(auth_token)
     return _TcpTarget(host, port, base_path, valid_timeout, auth_token)
 
 
@@ -507,10 +512,27 @@ def _http_json_request(
     *,
     body: dict[str, Any] | None = None,
 ) -> tuple[int, Any]:
+    """Exchange JSON with the daemon; nothing returned or raised repeats the token."""
+    token = target.auth_token
+    try:
+        status, parsed = _exchange_json(target, method, endpoint, body)
+    except http.client.HTTPException as exc:
+        # The message quotes the peer's status line, which may echo the header.
+        if token is not None and token in str(exc):
+            raise http.client.HTTPException(_REFLECTION_ERROR) from None
+        raise
+    if token is not None and json.dumps(token)[1:-1] in json.dumps(parsed, ensure_ascii=False):
+        raise ValueError(_REFLECTION_ERROR)
+    return status, parsed
+
+
+def _exchange_json(
+    target: DaemonTarget, method: str, endpoint: str, body: dict[str, Any] | None
+) -> tuple[int, Any]:
     conn = target.open_connection()
     try:
         headers: dict[str, str] = {"Accept": "application/json"}
-        if isinstance(target, _TcpTarget) and target.auth_token is not None:
+        if target.auth_token is not None:
             headers["Authorization"] = f"Bearer {target.auth_token}"
         encoded_body: bytes | None = None
         if body is not None:
@@ -545,9 +567,7 @@ def check_health(
     )
     status, payload = _http_json_request(target, "GET", "/health")
     if status != 200 or not isinstance(payload, dict):
-        # A peer may reflect the Authorization header, so its body is not repeated.
-        detail = "" if auth_token is not None else f": {payload}"
-        raise RuntimeError(f"Daemon health check failed (status {status}){detail}")
+        raise RuntimeError(f"Daemon health check failed (status {status}): {payload}")
     return payload
 
 
@@ -586,12 +606,10 @@ def preflight_via_daemon(
         return _daemon_fallback(resolved_request, "daemon_protocol_error", str(exc))
 
     if status != 200:
-        message = f"Daemon returned HTTP {status}"
-        # A peer may reflect the Authorization header, so its body is not repeated.
-        if auth_token is None:
-            detail = payload.get("error") if isinstance(payload, dict) else str(payload)
-            message = f"{message}: {detail}"
-        return _daemon_fallback(resolved_request, "daemon_protocol_error", message)
+        detail = payload.get("error") if isinstance(payload, dict) else str(payload)
+        return _daemon_fallback(
+            resolved_request, "daemon_protocol_error", f"Daemon returned HTTP {status}: {detail}"
+        )
     try:
         return deserialize_decision(payload, resolved_request)
     except ValueError as exc:

@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import signal
+import socketserver
 import stat
 import subprocess
 import sys
@@ -769,7 +770,11 @@ class _WarmStub(_StubEnrich):
 
 @pytest.mark.parametrize(
     ("error", "shown"),
-    [(SpecialistRuntimeError("no weights"), "no weights"), (KeyError("hidden"), "KeyError")],
+    [
+        (SpecialistRuntimeError("no weights"), "no weights"),
+        (KeyError("hidden"), "KeyError"),
+        (ValueError("hidden"), "ValueError"),
+    ],
 )
 def test_warmup_continues_after_failure_and_reports_it(error, shown, capsys):
     broken, healthy = _WarmStub(error), _WarmStub()
@@ -845,18 +850,59 @@ def test_parallel_requests_are_serialized_by_the_lock(tmp_path):
     assert specialist.peak == 1
 
 
-def test_client_never_repeats_a_reflected_token(monkeypatch):
-    monkeypatch.setattr(
-        "windup_gate.server._http_json_request",
-        lambda *a, **k: (401, {"error": f"Bearer {_TOKEN}"}),
-    )
-    url = "http://127.0.0.1:1"
-    decision = preflight_via_daemon(Request("hi"), url=url, auth_token=_TOKEN)
-    assert "401" in (decision.error or "")
-    assert _TOKEN not in (decision.error or "")
-    with pytest.raises(RuntimeError) as health_error:
-        check_health(url=url, auth_token=_TOKEN)
-    assert _TOKEN not in str(health_error.value)
+_QUOTED_TOKEN = 'tok\\en"0123456789'  # noqa: S105 - throwaway test fixture
+
+
+@contextmanager
+def _peer(reply: bytes) -> Iterator[str]:
+    """Impostor on the daemon port that answers every connection with ``reply``."""
+
+    class _Handler(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            self.request.recv(65536)
+            self.request.sendall(reply)
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_address[1]}"
+        finally:
+            server.shutdown()
+
+
+def _http_reply(status: int, payload: Any) -> bytes:
+    body = json.dumps(payload).encode()
+    head = f"HTTP/1.1 {status} X\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+    return head.encode() + body
+
+
+def _decision_payload(**overrides: Any) -> dict[str, Any]:
+    payload = serialize_decision(Gate(_StubRouter()).analyze(Request("hi")))
+    return {**payload, **overrides}
+
+
+@pytest.mark.parametrize("token", [_TOKEN, _QUOTED_TOKEN])
+@pytest.mark.parametrize(
+    "make_reply",
+    [
+        lambda token: _http_reply(401, {"error": f"Bearer {token}"}),
+        lambda token: _http_reply(200, {f"unknown_{token}": 1}),
+        lambda token: _http_reply(200, _decision_payload(route=token)),
+        lambda token: _http_reply(200, _decision_payload(reason=token)),
+        lambda token: f"Bearer {token}\r\n\r\n".encode(),
+        lambda token: f"HTTP/{token} 200 OK\r\n\r\n".encode(),
+    ],
+    ids=["401-body", "200-key", "200-bad-value", "200-valid", "status-line", "protocol"],
+)
+def test_client_never_repeats_a_reflected_token(make_reply, token):
+    with _peer(make_reply(token)) as url:
+        decision = preflight_via_daemon(Request("hi"), url=url, auth_token=token)
+        assert decision.route == "fallback"
+        assert token not in json.dumps(serialize_decision(decision), ensure_ascii=False)
+        assert token not in (decision.error or "")
+        with pytest.raises((RuntimeError, ValueError, http.client.HTTPException)) as health_error:
+            check_health(url=url, auth_token=token)
+        assert token not in str(health_error.value)
 
 
 @pytest.mark.parametrize(("token", "expected"), [(None, 400), (_TOKEN, 401)])
