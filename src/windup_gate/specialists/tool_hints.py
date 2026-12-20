@@ -40,9 +40,11 @@ class ToolHintsSpecialist:
             or threshold <= 0
         ):
             raise ValueError("threshold must be a finite number greater than 0")
-        if isinstance(max_candidates, bool) or not isinstance(max_candidates, int):
-            raise ValueError("max_candidates must be a positive integer")
-        if max_candidates < 1:
+        if (
+            isinstance(max_candidates, bool)
+            or not isinstance(max_candidates, int)
+            or max_candidates < 1
+        ):
             raise ValueError("max_candidates must be a positive integer")
         self.catalog_path = Path(catalog_path)
         self.threshold = float(threshold)
