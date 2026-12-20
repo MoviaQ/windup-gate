@@ -34,6 +34,10 @@ Kolejne etapy przebudowy v2 opisują karty w [docs/tasks.md](tasks.md#faza-v2--p
 | WG-020 | Lokalny daemon `windup-gate serve` (127.0.0.1 / Unix socket) i opis hooka przed LLM | WG-019 |
 | WG-021 | Opcjonalna lokalna telemetria (`data/private/logs.jsonl`) i eksport próbek | WG-019 |
 
+Kolejna faza v2.1 (WG-024–WG-032, zadania niezależne od `anna-grep`) jest opisana w
+[KANBAN.md](../KANBAN.md) i w sekcji
+[Faza v2.1 w docs/tasks.md](tasks.md#faza-v21--zadania-niezależne-od-anna-grep-1-zadanie--1-pr).
+
 Realizuj **jedno** zadanie na sesję/PR, zgodnie z jego zakresem plików i kryteriami odbioru.
 
 ## Przygotowanie i sprawdzenia
@@ -50,6 +54,10 @@ uv build
 ```
 
 Przy zmianach w `benchmarks/` lub skryptach narzędziowych sprawdzaj je dodatkowo przez `ruff check/format`.
+
+Wzorcowa lokalna konfiguracja: [`gate.toml.example`](../gate.toml.example) (skopiuj jako
+`gate.toml`), a szablon hooka `UserPromptSubmit`:
+[`examples/windup-gate-preflight.sh`](../examples/windup-gate-preflight.sh).
 
 Nie nadpisuj `models/intent.joblib` ani zamrożonych plików w `data/curated/`.
 Nie uruchamiaj końcowego `evaluate --split test` przy rutynowych zmianach aplikacji.
