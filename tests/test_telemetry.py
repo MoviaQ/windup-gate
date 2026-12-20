@@ -1,4 +1,6 @@
 import json
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,7 @@ from windup_gate.cli import main
 from windup_gate.data import load_splits
 from windup_gate.gate import Gate
 from windup_gate.telemetry import (
+    _REPO_ROOT,
     DEFAULT_LOG_PATH,
     DEFAULT_SOURCE,
     TelemetryLogger,
@@ -65,18 +68,26 @@ def test_default_gate_does_not_write_telemetry(tmp_path: Path, monkeypatch: pyte
 
 def test_redact_text_masks_secrets_and_paths():
     raw = (
-        "Key sk-proj1234567890abcdef token ghp_1234567890abcdefghij "
+        "Key sk-proj1234567890abcdef stripe sk_live_51H1234567890abcdef "
+        "env OPENAI_API_KEY=supersecretvalue123 MY_TOKEN=abcdef123456 "
+        "token ghp_1234567890abcdefghij "
         "pat github_pat_1234567890_abcdef AWS AKIAIOSFODNN7EXAMPLE "
+        "db postgres://admin:hunter2@db.internal/app "
         "Authorization: Bearer eyJhbGciOi.abc.def password=supersecret "
         "api_key: my_secret_value /Users/alice/project/secret.py "
-        "/home/bob/.ssh/id_rsa ~/notes.txt C:\\Users\\carol\\file.txt"
+        "/home/bob/.ssh/id_rsa ~/notes.txt C:\\Users\\carol\\file.txt "
+        "url https://example.com/home/docs"
     )
     redacted = redact_text(raw)
     for sensitive in (
         "sk-proj1234567890abcdef",
+        "sk_live_51H1234567890abcdef",
+        "supersecretvalue123",
+        "abcdef123456",
         "ghp_1234567890abcdefghij",
         "github_pat_1234567890_abcdef",
         "AKIAIOSFODNN7EXAMPLE",
+        "hunter2",
         "eyJhbGciOi.abc.def",
         "supersecret",
         "my_secret_value",
@@ -88,6 +99,7 @@ def test_redact_text_masks_secrets_and_paths():
         assert sensitive not in redacted
     assert "[REDACTED_SECRET]" in redacted
     assert "[REDACTED_PATH]" in redacted
+    assert "https://example.com/home/docs" in redacted
 
 
 def test_redact_text_masks_private_key_block():
@@ -100,6 +112,12 @@ def test_redact_text_masks_private_key_block():
     assert "before" in redacted
     assert "after" in redacted
     assert "[REDACTED_SECRET]" in redacted
+
+    unclosed = "before\n-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQ"
+    redacted_unclosed = redact_text(unclosed)
+    assert "MIIEowIBAAKCAQ" not in redacted_unclosed
+    assert "before" in redacted_unclosed
+    assert "[REDACTED_SECRET]" in redacted_unclosed
 
 
 def test_redact_text_can_keep_paths_while_masking_secrets():
@@ -189,7 +207,7 @@ def test_export_samples_deduplicates_and_matches_load_splits(tmp_path: Path):
     out_path = tmp_path / "exported.jsonl"
     summary = export_samples(log_path, out_path, source=DEFAULT_SOURCE)
     assert summary["exported"] == 6
-    assert summary["skipped_empty"] >= 1
+    assert summary["skipped_empty"] == 1
     assert summary["skipped_duplicates"] == 1
 
     records = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines()]
@@ -222,7 +240,9 @@ def test_export_samples_deduplicates_and_matches_load_splits(tmp_path: Path):
     assert splits["train"][0].source == "user-real-v1"
 
 
-def test_export_samples_rejects_public_repo_directories(tmp_path: Path):
+def test_export_samples_rejects_public_repo_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     log_path = tmp_path / "logs.jsonl"
     log_path.write_text("", encoding="utf-8")
     for forbidden in (
@@ -232,6 +252,132 @@ def test_export_samples_rejects_public_repo_directories(tmp_path: Path):
     ):
         with pytest.raises(ValueError, match="public"):
             export_samples(log_path, forbidden)
+        with pytest.raises(ValueError, match="public"):
+            TelemetryLogger(forbidden)
+
+    monkeypatch.chdir(_REPO_ROOT / "src")
+    with pytest.raises(ValueError, match="public"):
+        export_samples(log_path, Path("../data/demo/leak.jsonl"))
+    with pytest.raises(ValueError, match="public"):
+        TelemetryLogger(Path("../data/demo/logs.jsonl"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permission bits")
+def test_private_permissions_do_not_chmod_existing_parent_and_tighten_files(tmp_path: Path):
+    existing_dir = tmp_path / "existing"
+    existing_dir.mkdir(mode=0o755)
+    os.chmod(existing_dir, 0o755)
+    log_path = existing_dir / "logs.jsonl"
+    log_path.write_text("", encoding="utf-8")
+    os.chmod(log_path, 0o644)
+
+    logger = TelemetryLogger(log_path)
+    gate = Gate(_StubRouter("translate"), telemetry=logger)
+    gate.analyze(Request("Przetłumacz to"))
+
+    assert stat.S_IMODE(existing_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE(log_path.stat().st_mode) == 0o600
+
+    new_parent = tmp_path / "new_private" / "nested"
+    nested_log = new_parent / "logs.jsonl"
+    Gate(_StubRouter("translate"), telemetry=TelemetryLogger(nested_log)).analyze(
+        Request("Nowy log")
+    )
+    assert stat.S_IMODE((tmp_path / "new_private").stat().st_mode) == 0o700
+    assert stat.S_IMODE(new_parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(nested_log.stat().st_mode) == 0o600
+
+    out_path = existing_dir / "exported.jsonl"
+    export_samples(nested_log, out_path)
+    assert stat.S_IMODE(existing_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE(out_path.stat().st_mode) == 0o600
+
+
+def test_telemetry_handles_lone_surrogate_and_nan_without_crashing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    log_path = tmp_path / "logs.jsonl"
+    logger = TelemetryLogger(log_path)
+    gate = Gate(_StubRouter("translate"), telemetry=logger)
+
+    decision = gate.analyze(Request("hi \ud800"))
+    assert decision.route == "assist"
+    row = json.loads(log_path.read_text(encoding="utf-8").strip())
+    assert row["text"] == "hi \ud800"
+
+    nan_gate = Gate(_StubRouter("translate", score=float("nan")), telemetry=logger)
+    nan_decision = nan_gate.analyze(Request("Przetłumacz"))
+    assert nan_decision.route == "fallback"
+    stderr = capsys.readouterr().err
+    assert "Telemetry write failed (ValueError)" in stderr
+
+
+def test_export_samples_validation_and_limit(tmp_path: Path):
+    log_path = tmp_path / "logs.jsonl"
+    logger = TelemetryLogger(log_path)
+    gate = Gate(_StubRouter("translate"), telemetry=logger)
+    for i in range(3):
+        gate.analyze(Request(f"Prompt numer {i}"))
+
+    with pytest.raises(ValueError, match="source"):
+        export_samples(log_path, tmp_path / "out.jsonl", source="  ")
+    with pytest.raises(ValueError, match="limit"):
+        export_samples(log_path, tmp_path / "out.jsonl", limit=0)
+
+    summary = export_samples(log_path, tmp_path / "limited.jsonl", limit=2)
+    assert summary["exported"] == 2
+    assert len((tmp_path / "limited.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_cli_telemetry_flags_and_daemon_rejection(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    log_path = tmp_path / "cli_logs.jsonl"
+    assert (
+        main(
+            [
+                "analyze",
+                "Jaki to język? /Users/alice/app.py sk-1234567890abcdef",
+                "--telemetry-log",
+                str(log_path),
+                "--telemetry-keep-paths",
+            ]
+        )
+        == 0
+    )
+    _ = json.loads(capsys.readouterr().out)
+    entry = json.loads(log_path.read_text(encoding="utf-8").strip())
+    assert "/Users/alice/app.py" in entry["text"]
+    assert "sk-1234567890abcdef" not in entry["text"]
+
+    no_text_log = tmp_path / "no_text.jsonl"
+    assert (
+        main(
+            [
+                "preflight",
+                "Tajne polecenie",
+                "--telemetry-log",
+                str(no_text_log),
+                "--telemetry-no-text",
+            ]
+        )
+        == 0
+    )
+    _ = json.loads(capsys.readouterr().out)
+    assert json.loads(no_text_log.read_text(encoding="utf-8").strip())["text"] is None
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "preflight",
+                "Test",
+                "--url",
+                "http://127.0.0.1:8765",
+                "--telemetry-log",
+                str(log_path),
+            ]
+        )
+    assert exc.value.code == 2
 
 
 def test_cli_preflight_telemetry_and_export_logs(

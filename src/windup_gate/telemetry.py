@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,31 +16,70 @@ from windup_gate.types import Decision, Request
 DEFAULT_LOG_PATH = Path("data/private/logs.jsonl")
 DEFAULT_EXPORT_PATH = Path("data/private/samples-to-label.jsonl")
 DEFAULT_SOURCE = "user-real-v1"
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 _FORBIDDEN_EXPORT_DIRS = (
     Path("data/demo"),
     Path("data/curated"),
     Path("reports"),
 )
 
-_PRIVATE_KEY_BLOCK_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
-    re.DOTALL,
-)
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    _PRIVATE_KEY_BLOCK_RE,
-    re.compile(r"\b(?:sk|pk)-[A-Za-z0-9_-]{12,}\b"),
-    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}\b"),
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(
-        r"(?i)\b(api[_-]?key|token|secret|password|passwd)\s*([=:])\s*['\"]?[^\s'\",;]{4,}['\"]?"
+_SECRET_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+            re.DOTALL,
+        ),
+        "[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*", re.DOTALL),
+        "[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(r"\b(?:sk|pk)(?:-[A-Za-z0-9_-]{12,}|_(?:live|test)_[A-Za-z0-9]{12,})"),
+        "[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b"),
+        "[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}\b"),
+        "[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+        "[REDACTED_SECRET]",
+    ),
+    (
+        re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]*):([^/\s@]+)@"),
+        r"\1:[REDACTED_SECRET]@",
+    ),
+    (
+        re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
+        "Bearer [REDACTED_SECRET]",
+    ),
+    (
+        re.compile(
+            r"(?i)\b([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|passwd))"
+            r"\s*([=:])\s*['\"]?[^\s'\",;]{4,}['\"]?"
+        ),
+        r"\1\2[REDACTED_SECRET]",
     ),
 )
-_PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"/(?:Users|home)/[^\s'\"<>|,;)]+"),
-    re.compile(r"(?<!\S)~/[^\s'\"<>|,;)]+"),
-    re.compile(r"\b[A-Za-z]:\\Users\\[^\s'\"<>|,;)]+"),
+_PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"(?<![A-Za-z0-9_.:/-])/(?:Users|home)/[^\s'\"<>|,;)]+"),
+        "[REDACTED_PATH]",
+    ),
+    (
+        re.compile(r"(?<!\S)~/[^\s'\"<>|,;)]+"),
+        "[REDACTED_PATH]",
+    ),
+    (
+        re.compile(r"\b[A-Za-z]:\\Users\\[^\s'\"<>|,;)]+"),
+        "[REDACTED_PATH]",
+    ),
 )
 
 
@@ -52,33 +92,74 @@ def redact_text(
     """Mask common secret patterns and user-specific file paths in a log copy."""
     result = text
     if redact_secrets:
-        for pattern in _SECRET_PATTERNS:
-            if pattern.groups == 2:
-                result = pattern.sub(r"\1\2[REDACTED_SECRET]", result)
-            else:
-                result = pattern.sub("[REDACTED_SECRET]", result)
+        for pattern, replacement in _SECRET_RULES:
+            result = pattern.sub(replacement, result)
     if redact_paths:
-        for pattern in _PATH_PATTERNS:
-            result = pattern.sub("[REDACTED_PATH]", result)
+        for pattern, replacement in _PATH_RULES:
+            result = pattern.sub(replacement, result)
     return result
 
 
 def _ensure_private_parent(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Create missing parent directories with mode 0700 without modifying existing dirs."""
+    missing: list[Path] = []
+    current = path.parent
+    while not current.exists():
+        missing.append(current)
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(directory, 0o700)
+
+
+def _ensure_not_public_path(path: Path) -> None:
+    resolved = path.resolve()
+    roots = {_REPO_ROOT, Path.cwd().resolve()}
+    for root in roots:
+        for forbidden in _FORBIDDEN_EXPORT_DIRS:
+            forbidden_resolved = (root / forbidden).resolve()
+            if resolved == forbidden_resolved or resolved.is_relative_to(forbidden_resolved):
+                raise ValueError(
+                    f"Refusing to write private telemetry into public directory "
+                    f"'{forbidden}': {path}"
+                )
+
+
+def _encode_jsonl_line(entry: dict[str, Any]) -> bytes:
+    line = json.dumps(entry, ensure_ascii=False, allow_nan=False) + "\n"
+    try:
+        return line.encode("utf-8")
+    except UnicodeEncodeError:
+        return (json.dumps(entry, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
+
+
+def _append_private_bytes(path: Path, data: bytes) -> None:
+    _ensure_private_parent(path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    fd = os.open(path, flags, 0o600)
     if os.name == "posix":
-        os.chmod(path.parent, 0o700)
+        os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "ab") as handle:
+        handle.write(data)
 
 
-def _ensure_not_public_path(output_path: Path) -> None:
-    resolved = output_path.resolve()
-    cwd = Path.cwd().resolve()
-    for forbidden in _FORBIDDEN_EXPORT_DIRS:
-        forbidden_resolved = (cwd / forbidden).resolve()
-        if resolved == forbidden_resolved or resolved.is_relative_to(forbidden_resolved):
-            raise ValueError(
-                f"Refusing to export private logs into public directory "
-                f"'{forbidden}': {output_path}"
-            )
+def _write_private_atomic(path: Path, data: bytes) -> None:
+    _ensure_private_parent(path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 class TelemetryLogger:
@@ -93,6 +174,7 @@ class TelemetryLogger:
         redact_paths: bool = True,
     ) -> None:
         self.log_path = Path(log_path)
+        _ensure_not_public_path(self.log_path)
         self.store_text = store_text
         self.redact_secrets = redact_secrets
         self.redact_paths = redact_paths
@@ -153,14 +235,11 @@ class TelemetryLogger:
         *,
         latency_ms: float | None = None,
     ) -> dict[str, Any]:
+        _ensure_not_public_path(self.log_path)
         entry = self.build_entry(request, decision, latency_ms=latency_ms)
-        line = json.dumps(entry, ensure_ascii=False, allow_nan=False) + "\n"
+        data = _encode_jsonl_line(entry)
         with self._lock:
-            _ensure_private_parent(self.log_path)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
-            fd = os.open(self.log_path, flags, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as handle:
-                handle.write(line)
+            _append_private_bytes(self.log_path, data)
         return entry
 
 
@@ -234,13 +313,8 @@ def export_samples(
         if limit is not None and len(samples) >= limit:
             break
 
-    _ensure_private_parent(output_path)
-    payload = "".join(
-        json.dumps(sample, ensure_ascii=False, allow_nan=False) + "\n" for sample in samples
-    )
-    output_path.write_text(payload, encoding="utf-8")
-    if os.name == "posix":
-        os.chmod(output_path, 0o600)
+    payload = b"".join(_encode_jsonl_line(sample) for sample in samples)
+    _write_private_atomic(output_path, payload)
 
     return {
         "input": str(log_path),

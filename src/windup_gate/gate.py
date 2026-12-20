@@ -140,30 +140,37 @@ class Gate:
             return
         try:
             self.telemetry.record(request, decision, latency_ms=latency_ms)
-        except OSError as exc:
-            print(f"Telemetry write failed: {exc}", file=sys.stderr)
+        except (OSError, ValueError, TypeError, UnicodeError) as exc:
+            print(f"Telemetry write failed ({type(exc).__name__}): {exc}", file=sys.stderr)
 
-    def analyze(self, request: Request) -> Decision:
-        latency_ms: float | None = None
+    def _decide(self, request: Request) -> tuple[Decision, float | None]:
         precheck_reason = self._precheck(request)
         if precheck_reason is not None or self.router is None:
-            decision = Decision(request, "fallback", precheck_reason or "intent_model_unavailable")
-        else:
-            prediction = self.router.predict(request.text)
-            specialist = self.specialists.get(prediction.label)
-            mode = specialist.mode if specialist is not None else None
-            reason = self.policy.rejection_reason(prediction, mode=mode)
-            if reason:
-                decision = Decision(request, "fallback", reason, prediction=prediction)
-            elif specialist is None:
-                decision = Decision(
+            return (
+                Decision(request, "fallback", precheck_reason or "intent_model_unavailable"),
+                None,
+            )
+
+        prediction = self.router.predict(request.text)
+        specialist = self.specialists.get(prediction.label)
+        mode = specialist.mode if specialist is not None else None
+        reason = self.policy.rejection_reason(prediction, mode=mode)
+        if reason:
+            return Decision(request, "fallback", reason, prediction=prediction), None
+        if specialist is None:
+            return (
+                Decision(
                     request,
                     "assist",
                     "intent_accepted",
                     handler=prediction.label,
                     prediction=prediction,
-                )
-            else:
-                decision, latency_ms = self._run_specialist(request, prediction, specialist)
+                ),
+                None,
+            )
+        return self._run_specialist(request, prediction, specialist)
+
+    def analyze(self, request: Request) -> Decision:
+        decision, latency_ms = self._decide(request)
         self._record_telemetry(request, decision, latency_ms)
         return decision
