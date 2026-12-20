@@ -60,6 +60,10 @@ def _loads_strict_json(raw: bytes) -> Any:
     )
 
 
+def _dumps_strict_json(payload: Any) -> bytes:
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
 def validate_loopback_host(host: str) -> str:
     """Restrict server binding strictly to loopback (127.0.0.1)."""
     normalized = host.strip().lower()
@@ -155,8 +159,7 @@ def _make_handler(
                 return
 
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
-            body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            self._send_bytes(status, body)
+            self._send_bytes(status, _dumps_strict_json(payload))
 
         def _check_host(self) -> bool:
             if not require_loopback_host:
@@ -208,9 +211,7 @@ def _make_handler(
                 return
             try:
                 decision = service.analyze(request)
-                body = json.dumps(
-                    serialize_decision(decision), ensure_ascii=False, allow_nan=False
-                ).encode("utf-8")
+                body = _dumps_strict_json(serialize_decision(decision))
             except DaemonBusyError as exc:
                 self._send_json(503, {"error": str(exc)})
                 return
@@ -440,7 +441,7 @@ def _http_json_request(
         headers: dict[str, str] = {"Accept": "application/json"}
         encoded_body: bytes | None = None
         if body is not None:
-            encoded_body = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            encoded_body = _dumps_strict_json(body)
             headers["Content-Type"] = "application/json; charset=utf-8"
             headers["Content-Length"] = str(len(encoded_body))
         conn.request(method, f"{target.base_path}{endpoint}", body=encoded_body, headers=headers)
