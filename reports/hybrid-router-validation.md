@@ -27,7 +27,7 @@ Python 3.13.5, scikit-learn 1.9.1).
 
 Względem skalibrowanego TF-IDF różni się 9 przykładów:
 
-- 7 poprawnych etykiet, które model odrzucał jako zbyt niepewne, przechodzi dzięki regule,
+- 6 poprawnych etykiet, które model odrzucał jako zbyt niepewne, przechodzi dzięki regule,
   np. „Skróć artykuł, zachowując liczby” i „Przygotuj angielskie tłumaczenie umowy”.
 - „Przetłumacz krótkie ogłoszenie”: model wskazywał `summarize`, reguła daje `translate`.
 - „Nie streść tego, tylko wypisz autorów”: negacja daje abstynencję zamiast `summarize`.
@@ -37,6 +37,10 @@ Względem skalibrowanego TF-IDF różni się 9 przykładów:
 
 Na tych 50 przykładach nie ma wiersza, który TF-IDF obsługiwał dobrze, a hybryda źle.
 To nie znaczy, że tak będzie zawsze: trafienie reguły omija model i progi `Policy`.
+
+Względem samych reguł hybryda ma swój koszt: skalibrowany wariant przyjmuje o 8 przykładów więcej
+(41 zamiast 33), ale 3 z nich błędnie (reguły miały 33/33, hybryda ma 38/41). To te, przy których
+reguły się wstrzymały, a model odpowiedział.
 
 Pozostałe błędy hybrydy pochodzą z gałęzi modelu (reguły nie miały dopasowania):
 

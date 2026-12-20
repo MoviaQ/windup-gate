@@ -62,7 +62,7 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
-| WG-027 | Warstwa routingu: `KeywordRuleRouter` i `HybridRouter` | Claude Code | Gałąź `feat/wg-027-router`. `router.py`, `[router].kind` w `config.py`, [raport](reports/hybrid-router-validation.md) na walidacji curated. 275 testów OK, 1 pominięty, pokrycie 93%; Ruff, Pyright, `uv build`, `scripts/ci_checks.py all` OK. Ograniczenia: dane syntetyczne, reguły strojone na walidacji; `test` nieoceniany. |
+| WG-027 | Warstwa routingu: `KeywordRuleRouter` i `HybridRouter` | Claude Code | [PR #13](https://github.com/MoviaQ/windup-gate/pull/13) (draft), gałąź `feat/wg-027-router`. `router.py`, `[router].kind` w `config.py`, [raport](reports/hybrid-router-validation.md) na walidacji curated. 275 testów OK, 1 pominięty, pokrycie 92,5%; Ruff, Pyright, `uv build`, `scripts/ci_checks.py all` OK. Ograniczenia: dane syntetyczne, reguły strojone na walidacji; `test` nieoceniany. |
 
 ## Gotowe
 

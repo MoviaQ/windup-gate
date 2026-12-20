@@ -77,9 +77,9 @@ SPECIALIST_FACTORIES: dict[str, SpecialistFactory] = {
 @dataclass(frozen=True)
 class GateConfig:
     router_model: Path = DEFAULT_ROUTER_MODEL
-    router_kind: str = DEFAULT_ROUTER_KIND
     policy_overrides: dict[str, Any] = field(default_factory=dict)
     specialists: tuple[SpecialistConfig, ...] = ()
+    router_kind: str = DEFAULT_ROUTER_KIND
 
     @property
     def policy(self) -> Policy:
