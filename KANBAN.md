@@ -36,7 +36,6 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 
 | ID | Zadanie (1 PR) | Trudność | Warunek startu |
 |---|---|---|---|
-| WG-026 | [Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie](docs/tasks.md#wg-026--specjalista-tool_hints-modeenrich-w-rejestrze-gate-gatetoml-i-daemonie) | 🟡 Średnie | WG-017, WG-019 gotowe — można brać od razu |
 | WG-027 | [Warstwa routingu: `KeywordRuleRouter` i `HybridRouter` (`router.py`)](docs/tasks.md#wg-027--warstwa-routingu-keywordrulerouter-i-hybridrouter-routerpy) | 🟡 Średnie | WG-017, WG-018, WG-019 gotowe — można brać od razu |
 | WG-028 | [Wzmocnienie daemona: token TCP, `--warmup` i test równoległości](docs/tasks.md#wg-028--wzmocnienie-daemona-token-tcp---warmup-i-test-równoległości) | 🟡 Średnie | WG-020 gotowe — można brać od razu |
 | WG-029 | [Przegląd `data/curated/` przez człowieka, ewentualny `curated-v2` i zamrożona ocena `test`](docs/tasks.md#wg-029--przegląd-datacurated-przez-człowieka-ewentualny-curated-v2-i-zamrożona-ocena-test) | 🟡 Średnie | Wymaga decyzji Macieja w [docs/data-review.md](docs/data-review.md) (12 pytań) |
@@ -59,7 +58,9 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-026 | Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie | Claude Code | Gałąź `feat/wg-026-tool-hints` (draft PR). Nowy `specialists/tool_hints.py` (`ToolHintsSpecialist`: leniwe wczytanie katalogu, `ContextItem(kind="tool_hint", source="tool_hints")`, abstynencja `no_matching_tool`, błędy katalogu → `SpecialistRuntimeError`), `config.py` z rodzajem `tool_hints` (`catalog` wymagany i względny do `gate.toml`, `threshold`, `max_candidates`, klucze sprawdzane per rodzaj), budżet `Policy` liczy `content + source + path` (`context_item_chars`). Testy w `tests/test_tool_hints.py` (specjalista, konfiguracja, budżet, `Gate` + `format_context_block`, CLI `preflight --config`, daemon `POST /preflight` tylko na `127.0.0.1`). Po przeglądzie (OpenCode, `deffe43`): jeden rejestr `SPECIALIST_KINDS` z typowanymi `LanguageSettings`/`ToolHintsSettings`, `tools.SelectorSettings` jako jedyna walidacja progów, `read_catalog` z hashem, `doctor` sprawdza plik katalogu. Sprawdzenia: 302 passed, 1 skipped (pokrycie 93%), `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ręcznie z `models/intent-calibrated.joblib` i `data/tool_catalog/catalog.json`: „Przetłumacz ten mail na angielski” → `enrich` z podpowiedzią `translate_text`; „Wiadomość na angielski proszę” → `fallback` `no_matching_tool`; `max_context_chars = 20` → `fallback` `context_budget_exceeded`. Ograniczenia: `score` to liczba dopasowanych słów kluczowych, nie prawdopodobieństwo; końcowy `test` nie był oceniany. |
 
 ## Gotowe
 

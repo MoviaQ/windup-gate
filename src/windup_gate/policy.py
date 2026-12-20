@@ -20,6 +20,16 @@ def _require_positive_int(name: str, value: int) -> None:
         raise ValueError(f"{name} must be a positive integer")
 
 
+def context_item_chars(item: ContextItem) -> int:
+    """Budget size of an item: ``content`` plus the ``source`` and ``path`` header fields.
+
+    A lower bound, not the exact prompt size: ``format_context_block`` also adds the
+    fixed header text, ``kind``, line numbers, ``score``, newlines and the fence. Counting
+    ``source`` and ``path`` keeps long paths from bypassing ``max_context_chars``.
+    """
+    return len(item.content) + len(item.source) + len(item.path or "")
+
+
 @dataclass(frozen=True)
 class Policy:
     min_score: float = 0.6
@@ -95,6 +105,6 @@ class Policy:
     def context_rejection_reason(self, items: Sequence[ContextItem]) -> str | None:
         if len(items) > self.max_context_items:
             return "context_too_many_items"
-        if sum(len(item.content) for item in items) > self.max_context_chars:
+        if sum(context_item_chars(item) for item in items) > self.max_context_chars:
             return "context_budget_exceeded"
         return None

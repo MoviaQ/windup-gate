@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from windup_gate.config import (
     DEFAULT_ROUTER_MODEL,
     ConfigError,
     GateConfig,
+    LanguageSettings,
     SpecialistConfig,
     build_gate,
     load_config,
@@ -96,14 +98,7 @@ def _apply_language_override(
     for spec in specialists:
         if spec.kind == "windup_language":
             matched = True
-            updated.append(
-                SpecialistConfig(
-                    label=spec.label,
-                    kind=spec.kind,
-                    enabled=spec.enabled,
-                    model=language_model,
-                )
-            )
+            updated.append(replace(spec, settings=LanguageSettings(model=language_model)))
         else:
             updated.append(spec)
     if not matched:
@@ -112,7 +107,7 @@ def _apply_language_override(
                 label=WindupLanguageSpecialist.name,
                 kind="windup_language",
                 enabled=True,
-                model=language_model,
+                settings=LanguageSettings(model=language_model),
             )
         )
     return tuple(updated)
