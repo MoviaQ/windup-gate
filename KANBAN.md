@@ -32,7 +32,6 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 | ID | Zadanie (1 PR) | Trudność | Warunek startu |
 |---|---|---|---|
 | WG-024 | [Aktualizacja dokumentacji v2, `gate.toml.example` i szablon hooka](docs/tasks.md#wg-024--aktualizacja-dokumentacji-v2-gatetomlexample-i-szablon-hooka) | 🟢 Łatwe | Brak (tylko docs/szablony, bez zmian w `src/`) |
-| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Zmiana poza listą z karty: `specialists/base.py` i `language.py` (protokół i `warmup()`). Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. Ograniczenia: rozgrzewanie z prawdziwymi wagami i latencja niezmierzone. |
 | WG-025 | [Domknięcie CLI: `compare-calibration` i diagnostyka `windup-gate doctor`](docs/tasks.md#wg-025--domknięcie-cli-compare-calibration-i-diagnostyka-windup-gate-doctor) | 🟢 Łatwe | Brak (najlepiej po złączeniu gałęzi refaktoru `evaluation.py` / CI) |
 
 ### 🟡 Średnie
@@ -61,7 +60,9 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 
 ## Przegląd
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | PR #14. Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Zmiana poza listą z karty: `specialists/base.py` i `language.py` (protokół i `warmup()`). Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. Ograniczenia: warmup z prawdziwymi wagami `model.npz` przeszedł (139 ms), latencja przez daemona niezmierzona. |
 
 ## Gotowe
 
