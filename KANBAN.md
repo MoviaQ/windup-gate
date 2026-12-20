@@ -18,7 +18,9 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak.
+| ID | Zadanie | Właściciel |
+|---|---|---|
+| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code |
 
 ## Gotowe do wzięcia
 
@@ -40,7 +42,6 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 |---|---|---|---|
 | WG-026 | [Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie](docs/tasks.md#wg-026--specjalista-tool_hints-modeenrich-w-rejestrze-gate-gatetoml-i-daemonie) | 🟡 Średnie | WG-017, WG-019 gotowe — można brać od razu |
 | WG-027 | [Warstwa routingu: `KeywordRuleRouter` i `HybridRouter` (`router.py`)](docs/tasks.md#wg-027--warstwa-routingu-keywordrulerouter-i-hybridrouter-routerpy) | 🟡 Średnie | WG-017, WG-018, WG-019 gotowe — można brać od razu |
-| WG-028 | [Wzmocnienie daemona: token TCP, `--warmup` i test równoległości](docs/tasks.md#wg-028--wzmocnienie-daemona-token-tcp---warmup-i-test-równoległości) | 🟡 Średnie | WG-020 gotowe — można brać od razu |
 | WG-029 | [Przegląd `data/curated/` przez człowieka, ewentualny `curated-v2` i zamrożona ocena `test`](docs/tasks.md#wg-029--przegląd-datacurated-przez-człowieka-ewentualny-curated-v2-i-zamrożona-ocena-test) | 🟡 Średnie | Wymaga decyzji Macieja w [docs/data-review.md](docs/data-review.md) (12 pytań) |
 | WG-030 | [Specjalista `repo_context` (`repo_map` + `git_context`) i redakcja sekretów w `context_block`](docs/tasks.md#wg-030--specjalista-repo_context-repo_map--git_context-i-redakcja-sekretów-w-context_block) | 🟡 Średnie | WG-017, WG-019 gotowe — można brać od razu |
 
