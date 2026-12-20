@@ -12,12 +12,16 @@ from typing import Any
 
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
+from windup_gate.router import HybridRouter, KeywordRuleRouter
 from windup_gate.specialists.base import LocalSpecialist
+from windup_gate.types import Router
 
 DEFAULT_ROUTER_MODEL = Path("models/intent.joblib")
+DEFAULT_ROUTER_KIND = "tfidf"
+ROUTER_KINDS = ("tfidf", "rules", "hybrid")
 
 _TOP_LEVEL_KEYS = frozenset({"router", "policy", "specialists"})
-_ROUTER_KEYS = frozenset({"model"})
+_ROUTER_KEYS = frozenset({"kind", "model"})
 _POLICY_KEYS = frozenset(
     {
         "min_score",
@@ -73,6 +77,7 @@ SPECIALIST_FACTORIES: dict[str, SpecialistFactory] = {
 @dataclass(frozen=True)
 class GateConfig:
     router_model: Path = DEFAULT_ROUTER_MODEL
+    router_kind: str = DEFAULT_ROUTER_KIND
     policy_overrides: dict[str, Any] = field(default_factory=dict)
     specialists: tuple[SpecialistConfig, ...] = ()
 
@@ -125,6 +130,12 @@ def _require_nonempty_str(field_name: str, value: Any) -> str:
 def _resolve_path(base_dir: Path, raw: str | Path) -> Path:
     path = Path(raw)
     return path if path.is_absolute() else (base_dir / path)
+
+
+def _require_router_kind(value: Any) -> str:
+    if not isinstance(value, str) or value not in ROUTER_KINDS:
+        raise ConfigError(f"[router].kind must be one of {list(ROUTER_KINDS)}, got {value!r}")
+    return value
 
 
 def _parse_policy_overrides(raw: Mapping[str, Any]) -> dict[str, Any]:
@@ -196,10 +207,14 @@ def load_config(path: Path) -> GateConfig:
     base_dir = config_path.resolve().parent
 
     router_model = _resolve_path(base_dir, DEFAULT_ROUTER_MODEL)
+    router_kind = DEFAULT_ROUTER_KIND
     if "router" in data:
         router_table = _require_table("router", data["router"])
         _reject_unknown_keys("[router]", router_table, _ROUTER_KEYS)
+        router_kind = _require_router_kind(router_table.get("kind", DEFAULT_ROUTER_KIND))
         if "model" in router_table:
+            if router_kind == "rules":
+                raise ConfigError("[router].model is not used with kind='rules'; remove it")
             router_model = _resolve_path(
                 base_dir, _require_nonempty_str("[router].model", router_table["model"])
             )
@@ -216,6 +231,7 @@ def load_config(path: Path) -> GateConfig:
     )
     config = GateConfig(
         router_model=router_model,
+        router_kind=router_kind,
         policy_overrides=policy_overrides,
         specialists=specialists,
     )
@@ -250,20 +266,32 @@ def _validate_against_router_labels(
             )
 
 
+def _build_router(kind: str, model_path: Path) -> tuple[Router | None, str | None]:
+    """Return the router, or ``None`` with the reason its model could not be loaded."""
+    if kind == "rules":
+        return KeywordRuleRouter(), None
+    from windup_gate.specialists.intent import IntentClassifier, ModelError
+
+    try:
+        model = IntentClassifier.load(model_path)
+    except ModelError as exc:
+        return None, str(exc)
+    if kind == "tfidf":
+        return model, None
+    try:
+        return HybridRouter(model, model_version=model.metadata["model_version"]), None
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+
+
 def build_gate(
     config: GateConfig, *, policy_overrides: Mapping[str, Any] | None = None
 ) -> BuiltGate:
     """Build a Gate from GateConfig; router load errors become explicit fallback state."""
-    from windup_gate.specialists.intent import IntentClassifier, ModelError
-
+    kind = _require_router_kind(config.router_kind)
     policy = config.build_policy(policy_overrides)
     specialists = config.build_specialists()
-    router = None
-    router_error: str | None = None
-    try:
-        router = IntentClassifier.load(config.router_model)
-    except ModelError as exc:
-        router_error = str(exc)
+    router, router_error = _build_router(kind, config.router_model)
     if router is not None:
         _validate_against_router_labels(frozenset(router.labels), policy, specialists)
     return BuiltGate(gate=Gate(router, policy, specialists=specialists), router_error=router_error)

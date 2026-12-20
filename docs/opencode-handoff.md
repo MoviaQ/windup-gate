@@ -65,6 +65,12 @@ interfejs powinno zaktualizować tę sekcję):
 - Wymienny `Router` udostępnia `labels: tuple[str, ...]` i `predict(text) -> Prediction`.
   `Gate` automatycznie zasila `Policy.allowed_labels` z `router.labels`, jeśli polityka nie
   podała własnej listy.
+- `router.py`: `KeywordRuleRouter` (`score_kind="rule_match"`; 1.0 to jedno dopasowane zadanie,
+  nie prawdopodobieństwo, progi go nie filtrują; abstynencję `Policy` zawsze odrzuca) oraz
+  `HybridRouter(model, model_version=...)` (jednoznaczna reguła, przy braku dopasowania lub
+  konflikcie model, przy negacji abstynencja). `gate.toml`: `[router] kind = "tfidf" | "rules" |
+  "hybrid"` (domyślnie `"tfidf"`; `"rules"` nie przyjmuje `model` ani `--model`).
+  [Raport](../reports/hybrid-router-validation.md).
 - `Prediction`: `label`, `score`, `margin`, `model_version`, `scores`, `has_features`, `score_kind`.
 - `ContextItem`: `kind` (`"file_slice" | "file_path" | "tool_hint" | "note"`), `source`,
   `path`, `start_line`, `end_line`, `content`, `score`.

@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -140,11 +141,12 @@ def _build_telemetry(args: argparse.Namespace) -> TelemetryLogger | None:
 
 def _preflight_local(args: argparse.Namespace, request: Request) -> Decision:
     base = load_config(args.config) if args.config else GateConfig()
-    router_model = args.model if args.model is not None else base.router_model
+    if args.model is not None and base.router_kind == "rules":
+        raise ConfigError("--model cannot be used with [router].kind='rules'")
     specialists = _apply_language_override(base.specialists, args.language_model)
-    config = GateConfig(
-        router_model=router_model,
-        policy_overrides=base.policy_overrides,
+    config = replace(
+        base,
+        router_model=args.model if args.model is not None else base.router_model,
         specialists=specialists,
     )
     built = build_gate(config, policy_overrides=_extract_policy_overrides(args))

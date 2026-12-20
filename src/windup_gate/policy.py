@@ -75,6 +75,9 @@ class Policy:
     ) -> str | None:
         if not prediction.has_features:
             return "no_known_features"
+        # A rule abstention must stay rejected even with zero thresholds.
+        if prediction.score_kind == "rule_match" and prediction.score < 1.0:
+            return "unsupported_intent"
         if prediction.label == self.fallback_label:
             return "unsupported_intent"
         if self.allowed_labels is not None and prediction.label not in self.allowed_labels:
