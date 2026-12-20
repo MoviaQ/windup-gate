@@ -20,129 +20,65 @@ OPTIONAL_PACKAGES: tuple[tuple[str, str], ...] = (
 )
 DEFAULT_PRIVATE_DIR = Path("data/private")
 # AF_UNIX sun_path includes a trailing NUL byte: 104 bytes on macOS, 108 on Linux.
-UNIX_SOCKET_PATH_LIMITS: dict[str, int] = {"darwin": 104}
-DEFAULT_UNIX_SOCKET_PATH_LIMIT = 108
+UNIX_SOCKET_PATH_LIMIT = 104 if sys.platform == "darwin" else 108
 
 
 def _check(name: str, status: str, detail: str) -> dict[str, str]:
     return {"name": name, "status": status, "detail": detail}
 
 
-def _package_available(module_name: str) -> bool:
+def _package_check(package: str, purpose: str) -> dict[str, str]:
+    name = f"package:{package}"
     try:
-        return importlib.util.find_spec(module_name) is not None
-    except (ImportError, ValueError):
-        return False
+        available = importlib.util.find_spec(package) is not None
+    except (ImportError, ValueError) as exc:
+        return _check(name, "warn", f"cannot inspect {package}: {exc}")
+    if available:
+        return _check(name, "ok", f"{package} is installed")
+    return _check(name, "warn", f"{package} is not installed (optional; needed for {purpose})")
 
 
-def _permission_bits(path: Path) -> int:
-    return stat.S_IMODE(path.stat().st_mode)
-
-
-def _unix_socket_limit() -> int:
-    return UNIX_SOCKET_PATH_LIMITS.get(sys.platform, DEFAULT_UNIX_SOCKET_PATH_LIMIT)
-
-
-def _check_private_dir(private_dir: Path) -> dict[str, str]:
-    if not private_dir.exists() and not private_dir.is_symlink():
-        return _check(
-            "private_data",
-            "ok",
-            f"{private_dir} does not exist yet (created on first telemetry write with 0700)",
-        )
-    if not private_dir.is_dir():
-        return _check("private_data", "error", f"{private_dir} exists but is not a directory")
-    mode = _permission_bits(private_dir)
+def _directory_check(name: str, path: Path, missing_detail: str) -> dict[str, str]:
+    if not path.exists() and not path.is_symlink():
+        return _check(name, "ok", missing_detail)
+    if not path.is_dir():
+        return _check(name, "error", f"{path} exists but is not a directory")
+    mode = stat.S_IMODE(path.stat().st_mode)
     if mode & 0o077:
-        return _check(
-            "private_data",
-            "warn",
-            f"{private_dir} has permissions {mode:04o}; recommended 0700 (owner-only)",
-        )
-    return _check("private_data", "ok", f"{private_dir} exists with permissions {mode:04o}")
+        return _check(name, "warn", f"{path} has permissions {mode:04o}; recommended 0700")
+    return _check(name, "ok", f"{path} has permissions {mode:04o}")
 
 
-def _check_socket_path(socket_path: Path) -> list[dict[str, str]]:
+def _check_socket_path(socket_path: Path) -> dict[str, str]:
     raw = str(socket_path)
     length = len(raw.encode("utf-8"))
-    limit = _unix_socket_limit()
-    max_bytes = limit - 1
-    checks: list[dict[str, str]] = []
+    max_bytes = UNIX_SOCKET_PATH_LIMIT - 1
     if length > max_bytes:
-        checks.append(
-            _check(
-                "unix_socket_path",
-                "error",
-                f"Unix socket path is {length} bytes; AF_UNIX allows at most "
-                f"{max_bytes} bytes plus NUL terminator ({limit} bytes total)",
-            )
+        return _check(
+            "unix_socket_path",
+            "error",
+            f"Unix socket path is {length} bytes; AF_UNIX allows at most "
+            f"{max_bytes} bytes plus NUL terminator ({UNIX_SOCKET_PATH_LIMIT} bytes total)",
         )
-    elif socket_path.exists() or socket_path.is_symlink():
-        try:
-            mode = socket_path.lstat().st_mode
-        except OSError as exc:
-            checks.append(
-                _check(
-                    "unix_socket_path",
-                    "error",
-                    f"Cannot inspect existing path {socket_path}: {exc}",
-                )
-            )
-        else:
-            if stat.S_ISSOCK(mode):
-                checks.append(
-                    _check("unix_socket_path", "ok", f"Existing Unix socket at {socket_path}")
-                )
-            else:
-                checks.append(
-                    _check(
-                        "unix_socket_path",
-                        "error",
-                        f"{socket_path} exists and is not a Unix socket; "
-                        "serve refuses to overwrite it",
-                    )
-                )
-    else:
-        checks.append(
-            _check(
-                "unix_socket_path",
-                "ok",
-                f"{socket_path} fits the AF_UNIX limit ({length}/{max_bytes} bytes)",
-            )
+    if not socket_path.exists() and not socket_path.is_symlink():
+        return _check(
+            "unix_socket_path",
+            "ok",
+            f"{socket_path} fits the AF_UNIX limit ({length}/{max_bytes} bytes)",
         )
-
-    parent = socket_path.parent
-    if not parent.exists():
-        checks.append(
-            _check(
-                "unix_socket_parent",
-                "ok",
-                f"{parent} does not exist yet (serve creates it with permissions 0700)",
-            )
+    try:
+        mode = socket_path.lstat().st_mode
+    except OSError as exc:
+        return _check(
+            "unix_socket_path", "error", f"Cannot inspect existing path {socket_path}: {exc}"
         )
-    elif not parent.is_dir():
-        checks.append(
-            _check("unix_socket_parent", "error", f"{parent} exists but is not a directory")
-        )
-    else:
-        mode = _permission_bits(parent)
-        if mode & 0o077:
-            checks.append(
-                _check(
-                    "unix_socket_parent",
-                    "warn",
-                    f"{parent} has permissions {mode:04o}; recommended 0700 (owner-only)",
-                )
-            )
-        else:
-            checks.append(
-                _check(
-                    "unix_socket_parent",
-                    "ok",
-                    f"{parent} has permissions {mode:04o}",
-                )
-            )
-    return checks
+    if stat.S_ISSOCK(mode):
+        return _check("unix_socket_path", "ok", f"Existing Unix socket at {socket_path}")
+    return _check(
+        "unix_socket_path",
+        "error",
+        f"{socket_path} exists and is not a Unix socket; serve refuses to overwrite it",
+    )
 
 
 def run_doctor(
@@ -164,17 +100,7 @@ def run_doctor(
         )
     )
 
-    for package, purpose in OPTIONAL_PACKAGES:
-        if _package_available(package):
-            checks.append(_check(f"package:{package}", "ok", f"{package} is installed"))
-        else:
-            checks.append(
-                _check(
-                    f"package:{package}",
-                    "warn",
-                    f"{package} is not installed (optional; needed for {purpose})",
-                )
-            )
+    checks.extend(_package_check(package, purpose) for package, purpose in OPTIONAL_PACKAGES)
 
     config: GateConfig | None = None
     if config_path is None:
@@ -210,14 +136,27 @@ def run_doctor(
             else:
                 checks.append(_check(name, "error", f"Weights not found: {spec.model}"))
 
-    checks.append(_check_private_dir(private_dir))
+    checks.append(
+        _directory_check(
+            "private_data",
+            private_dir,
+            f"{private_dir} does not exist yet (created on first telemetry write with 0700)",
+        )
+    )
 
     if socket_path is None:
         checks.append(
             _check("unix_socket_path", "ok", "no --socket given; Unix socket not checked")
         )
     else:
-        checks.extend(_check_socket_path(socket_path))
+        checks.append(_check_socket_path(socket_path))
+        checks.append(
+            _directory_check(
+                "unix_socket_parent",
+                socket_path.parent,
+                f"{socket_path.parent} does not exist yet (serve creates it with permissions 0700)",
+            )
+        )
 
     return {
         "ok": not any(check["status"] == "error" for check in checks),

@@ -1,11 +1,13 @@
 """Tests for read-only diagnostics (`windup-gate doctor`)."""
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 
 import pytest
@@ -193,6 +195,24 @@ def test_doctor_unix_socket_parent_permissions_and_collision(tmp_path, model):
         assert "not a Unix socket" in _by_name(report_collision)["unix_socket_path"]["detail"]
     finally:
         shutil.rmtree(short_dir, ignore_errors=True)
+
+
+def test_doctor_reports_uninspectable_optional_package(tmp_path, model, monkeypatch):
+    cfg = _write_config(tmp_path / "gate.toml", model)
+    original_find_spec = importlib.util.find_spec
+
+    def fake_find_spec(name: str, package: str | None = None) -> ModuleSpec | None:
+        if name == "torch":
+            raise ValueError("broken spec")
+        return original_find_spec(name, package)
+
+    monkeypatch.setattr("importlib.util.find_spec", fake_find_spec)
+
+    report = run_doctor(cfg, private_dir=tmp_path / "no-private")
+
+    check = _by_name(report)["package:torch"]
+    assert check["status"] == "warn"
+    assert "cannot inspect torch" in check["detail"]
 
 
 def test_doctor_import_does_not_load_heavy_modules(tmp_path):
