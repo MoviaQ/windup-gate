@@ -4,6 +4,7 @@ import bisect
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,42 @@ from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.types import DEFAULT_FALLBACK_LABEL, Prediction
 
 CALIBRATION_BINS = 10
+
+_RANK_BY_ACCURACY: Callable[[dict[str, Any]], tuple[float, float, float, float]] = itemgetter(
+    "accepted_accuracy", "coverage", "min_score", "min_margin"
+)
+_RANK_BY_COVERAGE: Callable[[dict[str, Any]], tuple[float, float, float, float]] = itemgetter(
+    "coverage", "accepted_accuracy", "min_score", "min_margin"
+)
+
+
+def _macro_f1(truth: Sequence[str], guesses: Sequence[str], labels: Sequence[str]) -> float:
+    return float(
+        f1_score(
+            truth,
+            guesses,
+            labels=labels,
+            average="macro",
+            # sklearn accepts numeric values here; its current annotation is narrower.
+            zero_division=0,  # pyright: ignore[reportArgumentType]
+        )
+    )
+
+
+def _classification_report_dict(
+    truth: Sequence[str], guesses: Sequence[str], labels: Sequence[str]
+) -> dict[str, Any]:
+    report = classification_report(
+        truth,
+        guesses,
+        labels=labels,
+        output_dict=True,
+        # sklearn accepts numeric values here; its current annotation is narrower.
+        zero_division=0,  # pyright: ignore[reportArgumentType]
+    )
+    if not isinstance(report, dict):
+        raise TypeError("Expected classification_report(output_dict=True) to return a dict")
+    return report
 
 
 def _require_train_fingerprint(
@@ -54,22 +91,8 @@ def _keyword_baseline_report(
             expected == predicted for expected, predicted in zip(truth, rule_guesses, strict=True)
         )
         / len(rows),
-        "macro_f1": float(
-            f1_score(
-                truth,
-                rule_guesses,
-                labels=labels,
-                average="macro",
-                zero_division=0,  # pyright: ignore[reportArgumentType]
-            )
-        ),
-        "classification_report": classification_report(
-            truth,
-            rule_guesses,
-            labels=labels,
-            output_dict=True,
-            zero_division=0,  # pyright: ignore[reportArgumentType]
-        ),
+        "macro_f1": _macro_f1(truth, rule_guesses, labels),
+        "classification_report": _classification_report_dict(truth, rule_guesses, labels),
         "confusion_matrix": confusion_matrix(truth, rule_guesses, labels=labels).tolist(),
         "non_other_count": len(non_other),
         "non_other_coverage": len(non_other) / len(rows),
@@ -129,14 +152,9 @@ def evaluate(
         raise ValueError("Model labels do not match the dataset taxonomy")
     _require_train_fingerprint(splits, model, required=False)
     predictions = [model.predict(row.text) for row in rows]
-    accepted = [
-        (row, prediction)
-        for row, prediction in zip(rows, predictions, strict=True)
-        if policy.rejection_reason(prediction) is None
-    ]
-    correct = sum(row.label == prediction.label for row, prediction in accepted)
     truth = [row.label for row in rows]
     guesses = [prediction.label for prediction in predictions]
+    metrics = _threshold_metrics(predictions, truth, policy)
     majority_label = model.metadata.get("majority_label")
     if not isinstance(majority_label, str):
         majority_label = Counter(row.label for row in splits["train"]).most_common(1)[0][0]
@@ -168,29 +186,14 @@ def evaluate(
             "fallback_label": fallback_label,
         },
         "labels": labels,
-        "macro_f1": float(
-            f1_score(
-                truth,
-                guesses,
-                labels=labels,
-                average="macro",
-                zero_division=0,  # pyright: ignore[reportArgumentType]
-            )
-        ),
-        "classification_report": classification_report(
-            truth,
-            guesses,
-            labels=labels,
-            output_dict=True,
-            # sklearn accepts numeric values here; its current annotation is narrower.
-            zero_division=0,  # pyright: ignore[reportArgumentType]
-        ),
+        "macro_f1": _macro_f1(truth, guesses, labels),
+        "classification_report": _classification_report_dict(truth, guesses, labels),
         "confusion_matrix": confusion_matrix(truth, guesses, labels=labels).tolist(),
         "majority_accuracy": majority_accuracy,
-        "accepted_count": len(accepted),
-        "accepted_correct": correct,
-        "coverage": len(accepted) / len(rows),
-        "accepted_accuracy": correct / len(accepted) if accepted else None,
+        "accepted_count": metrics["accepted_count"],
+        "accepted_correct": metrics["accepted_correct"],
+        "coverage": metrics["coverage"],
+        "accepted_accuracy": metrics["accepted_accuracy"],
         "errors": [
             {
                 "id": row.id,
@@ -290,15 +293,7 @@ def calibration_summary(
     return {
         "accuracy": sum(guess == expected for guess, expected in zip(guesses, truth, strict=True))
         / len(truth),
-        "macro_f1": float(
-            f1_score(
-                truth,
-                guesses,
-                labels=ordered_labels,
-                average="macro",
-                zero_division=0,  # pyright: ignore[reportArgumentType]
-            )
-        ),
+        "macro_f1": _macro_f1(truth, guesses, ordered_labels),
         "brier_score": brier,
         "log_loss": weighted_log_loss,
         "expected_calibration_error": expected_calibration_error,
@@ -437,60 +432,19 @@ def select_policy_thresholds(
                     }
                 )
 
-    meeting_accuracy = [
-        point
-        for point in points
-        if point["accepted_accuracy"] is not None and point["accepted_accuracy"] >= target_accuracy
-    ]
+    meeting_accuracy = [point for point in points if point["accepted_accuracy"] >= target_accuracy]
     if meeting_accuracy:
-        selected = max(
-            meeting_accuracy,
-            key=lambda point: (
-                point["coverage"],
-                point["accepted_accuracy"],
-                point["min_score"],
-                point["min_margin"],
-            ),
-        )
+        selected = max(meeting_accuracy, key=_RANK_BY_COVERAGE)
         selection_kind = "max_coverage_at_target_accuracy"
     else:
-        selected = max(
-            points,
-            key=lambda point: (
-                point["accepted_accuracy"],
-                point["coverage"],
-                point["min_score"],
-                point["min_margin"],
-            ),
-        )
+        selected = max(points, key=_RANK_BY_ACCURACY)
         selection_kind = "best_available_accuracy"
     meeting_coverage = [point for point in points if point["coverage"] >= target_coverage]
-    coverage_selected = (
-        max(
-            meeting_coverage,
-            key=lambda point: (
-                point["accepted_accuracy"],
-                point["coverage"],
-                point["min_score"],
-                point["min_margin"],
-            ),
-        )
-        if meeting_coverage
-        else None
-    )
+    coverage_selected = max(meeting_coverage, key=_RANK_BY_ACCURACY) if meeting_coverage else None
     frontier: list[dict[str, Any]] = []
     best_accuracy = -1.0
-    for point in sorted(
-        points,
-        key=lambda point: (
-            point["coverage"],
-            point["accepted_accuracy"],
-            point["min_score"],
-            point["min_margin"],
-        ),
-        reverse=True,
-    ):
-        if point["accepted_accuracy"] is not None and point["accepted_accuracy"] > best_accuracy:
+    for point in sorted(points, key=_RANK_BY_COVERAGE, reverse=True):
+        if point["accepted_accuracy"] > best_accuracy:
             frontier.append(point)
             best_accuracy = point["accepted_accuracy"]
     curve = list(reversed(frontier))

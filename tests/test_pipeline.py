@@ -64,6 +64,15 @@ def test_zero_coverage_has_null_selective_accuracy(artifact):
     assert report["accepted_accuracy"] is None
 
 
+def test_evaluation_rejects_non_dict_classification_report(artifact, monkeypatch):
+    monkeypatch.setattr(
+        "windup_gate.evaluation.classification_report",
+        lambda *args, **kwargs: "not a dictionary",
+    )
+    with pytest.raises(TypeError, match="classification_report"):
+        evaluate(DATA, artifact, split="validation")
+
+
 def test_evaluation_includes_keyword_baseline(artifact):
     report = evaluate(DATA, artifact, split="validation")
     keyword = report["baselines"]["keyword"]
