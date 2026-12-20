@@ -1,6 +1,6 @@
 # WindUp Gate — tablica zadań
 
-Aktualizacja: 2026-12-14. Źródło prawdy o statusie i właścicielu pracy.
+Aktualizacja: 2026-12-20. Źródło prawdy o statusie i właścicielu pracy.
 
 Cel i granice systemu: [zakres projektu](docs/project-scope.md).
 Plan przebudowy v2 (Pre-Router przed LLM): [plan v2](plans/v2-prerouter-architecture.md).
@@ -22,9 +22,34 @@ Brak.
 
 ## Gotowe do wzięcia
 
-Zadania Fazy 1 i 2 (nie wymagają jeszcze gotowego `anna-grep`):
+Zadania Fazy v2.1 (**1 zadanie = 1 PR**, nie wymagają gotowego `anna-grep`). Przed
+startem uwzględnij otwarte, niezlączone jeszcze gałęzie względem `main`:
+`refactor/evaluation-cleanup` (`origin/pr-8`, oparte na `chore/server-strict-json-helper`)
+oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 
-Brak.
+### 🟢 Łatwe
+
+| ID | Zadanie (1 PR) | Trudność | Warunek startu |
+|---|---|---|---|
+| WG-024 | [Aktualizacja dokumentacji v2, `gate.toml.example` i szablon hooka](docs/tasks.md#wg-024--aktualizacja-dokumentacji-v2-gatetomlexample-i-szablon-hooka) | 🟢 Łatwe | Brak (tylko docs/szablony, bez zmian w `src/`) |
+| WG-025 | [Domknięcie CLI: `compare-calibration` i diagnostyka `windup-gate doctor`](docs/tasks.md#wg-025--domknięcie-cli-compare-calibration-i-diagnostyka-windup-gate-doctor) | 🟢 Łatwe | Brak (najlepiej po złączeniu gałęzi refaktoru `evaluation.py` / CI) |
+
+### 🟡 Średnie
+
+| ID | Zadanie (1 PR) | Trudność | Warunek startu |
+|---|---|---|---|
+| WG-026 | [Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie](docs/tasks.md#wg-026--specjalista-tool_hints-modeenrich-w-rejestrze-gate-gatetoml-i-daemonie) | 🟡 Średnie | WG-017, WG-019 gotowe — można brać od razu |
+| WG-027 | [Warstwa routingu: `KeywordRuleRouter` i `HybridRouter` (`router.py`)](docs/tasks.md#wg-027--warstwa-routingu-keywordrulerouter-i-hybridrouter-routerpy) | 🟡 Średnie | WG-017, WG-018, WG-019 gotowe — można brać od razu |
+| WG-028 | [Wzmocnienie daemona: token TCP, `--warmup` i test równoległości](docs/tasks.md#wg-028--wzmocnienie-daemona-token-tcp---warmup-i-test-równoległości) | 🟡 Średnie | WG-020 gotowe — można brać od razu |
+| WG-029 | [Przegląd `data/curated/` przez człowieka, ewentualny `curated-v2` i zamrożona ocena `test`](docs/tasks.md#wg-029--przegląd-datacurated-przez-człowieka-ewentualny-curated-v2-i-zamrożona-ocena-test) | 🟡 Średnie | Wymaga decyzji Macieja w [docs/data-review.md](docs/data-review.md) (12 pytań) |
+| WG-030 | [Specjalista `repo_context` (`repo_map` + `git_context`) i redakcja sekretów w `context_block`](docs/tasks.md#wg-030--specjalista-repo_context-repo_map--git_context-i-redakcja-sekretów-w-context_block) | 🟡 Średnie | WG-017, WG-019 gotowe — można brać od razu |
+
+### 🔴 Trudne
+
+| ID | Zadanie (1 PR) | Trudność | Warunek startu |
+|---|---|---|---|
+| WG-031 | [Pętla realnych danych `user-real-v1`: audyt redakcji, grupowanie i raport driftu](docs/tasks.md#wg-031--pętla-realnych-danych-user-real-v1-audyt-redakcji-grupowanie-i-raport-driftu) | 🔴 Trudne | Kod gotowy do startu po WG-021; raport driftu wymaga zebrania prywatnych logów w `data/private/` przez Macieja |
+| WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | 🔴 Trudne | Po WG-026 i WG-030 (stabilny zestaw lokalnych specjalistów `enrich`) |
 
 ## Backlog
 
@@ -86,3 +111,4 @@ Brak.
 - 2026-12-08: WG-013 ukończone przez OpenCode. Dodano opcjonalny klasyfikator embeddingowy i eksperyment porównawczy. Wynik jest negatywny dla mini-encodera na tym zbiorze; nie zmieniono domyślnego modelu ani routingu. Nowa zależność jest opcjonalna, a `uv.lock` zaktualizowany.
 - 2026-12-08: WG-014 zatrzymane na etapie propozycji. Wybrano pierwszy podproblem: wiele etykiet; drugi język odłożony. Powstała propozycja danych, kontraktu, metryk i migracji. Implementacja wymaga decyzji Macieja i osobnej karty z zakresem plików.
 - 2026-12-14: Przegląd kodu i pivot architektoniczny na **v2 (Pre-Router przed LLM)** z obsługą trybu `solve` (`windup-language-recog`) oraz `enrich` (przyszły `anna-grep` i kolejne narzędzia). Powstał [plan przebudowy v2](plans/v2-prerouter-architecture.md) oraz karty zadań WG-016–WG-023 w [docs/tasks.md](docs/tasks.md); WG-014 wstrzymane w Backlog. Tylko dokumentacja i plan; kod, dane i wagi bez zmian.
+- 2026-12-20: Rozpisano fazę v2.1 (WG-024–WG-032) jako zadania 1 PR podzielone na poziomy trudności (🟢 Łatwe, 🟡 Średnie, 🔴 Trudne), niezależne od `anna-grep`. Tylko dokumentacja (`KANBAN.md`, `docs/tasks.md`); kod, dane i wagi bez zmian.
