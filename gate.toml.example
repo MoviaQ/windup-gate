@@ -1,0 +1,40 @@
+# Przykładowa lokalna konfiguracja WindUp Gate.
+# Skopiuj ten plik jako `gate.toml` (albo wskaż go przez `--config gate.toml.example`)
+# i dostosuj ścieżki oraz progi. Wszystkie sekcje i pola są opcjonalne, a ścieżki
+# względne są rozwiązywane względem katalogu pliku konfiguracji.
+
+[router]
+# Skalibrowany model z data/curated (schema_version=2, score_kind=sigmoid_calibrated_probability).
+model = "models/intent-calibrated.joblib"
+
+[policy]
+# Progi trybu solve/assist (min_score, min_margin).
+min_score = 0.6
+min_margin = 0.15
+# Łagodniejsze progi trybu enrich; muszą być <= odpowiednich progów solve.
+enrich_min_score = 0.4
+enrich_min_margin = 0.08
+# Maksymalna długość oryginalnego wejścia (bez cichego skracania).
+max_chars = 20000
+# Budżet kontekstu zwracanego przez specjalistów mode="enrich".
+max_context_chars = 12000
+max_context_items = 10
+# Etykieta abstynencji i opcjonalne zawężenie dozwolonych klas:
+# fallback_label = "other"
+# allowed_labels = ["code_help", "detect_language", "other", "summarize", "translate"]
+
+# Wyłączony przykład specjalisty solve `windup-language-recog`.
+# Aby go włączyć: ustaw enabled = true, wskaż zaufane lokalne wagi i dodaj źródła
+# upstream do PYTHONPATH (szczegóły w README, sekcja „Istniejący detektor języka”).
+[specialists.detect_language]
+enabled = false
+kind = "windup_language"
+model = "../language-recognition/public/windup-language-recog/model.npz"
+
+# Zakomentowany szkic pod przyszłą integrację `anna-grep` (WG-022, mode="enrich").
+# Nie odkomentuj, dopóki adapter i jego fabryka nie zostaną dodane w src/; klucze
+# tej sekcji zależą od kontraktu WG-022.
+# [specialists.anna_grep]
+# enabled = true
+# kind = "anna_grep"
+# model = "../anna-grep/model"

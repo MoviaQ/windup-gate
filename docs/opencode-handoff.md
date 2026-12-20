@@ -34,6 +34,10 @@ Kolejne etapy przebudowy v2 opisują karty w [docs/tasks.md](tasks.md#faza-v2--p
 | WG-020 | Lokalny daemon `windup-gate serve` (127.0.0.1 / Unix socket) i opis hooka przed LLM | WG-019 |
 | WG-021 | Opcjonalna lokalna telemetria (`data/private/logs.jsonl`) i eksport próbek | WG-019 |
 
+Kolejna faza v2.1 (WG-024–WG-032, zadania niezależne od `anna-grep`) jest opisana w
+[KANBAN.md](../KANBAN.md) i w sekcji
+[Faza v2.1 w docs/tasks.md](tasks.md#faza-v21--zadania-niezależne-od-anna-grep-1-zadanie--1-pr).
+
 Realizuj **jedno** zadanie na sesję/PR, zgodnie z jego zakresem plików i kryteriami odbioru.
 
 ## Przygotowanie i sprawdzenia
@@ -50,6 +54,10 @@ uv build
 ```
 
 Przy zmianach w `benchmarks/` lub skryptach narzędziowych sprawdzaj je dodatkowo przez `ruff check/format`.
+
+Wzorcowa lokalna konfiguracja: [`gate.toml.example`](../gate.toml.example) (skopiuj jako
+`gate.toml`), a szablon hooka `UserPromptSubmit`:
+[`examples/windup-gate-preflight.sh`](../examples/windup-gate-preflight.sh).
 
 Nie nadpisuj `models/intent.joblib` ani zamrożonych plików w `data/curated/`.
 Nie uruchamiaj końcowego `evaluate --split test` przy rutynowych zmianach aplikacji.
@@ -94,11 +102,27 @@ interfejs powinno zaktualizować tę sekcję):
 - `serialize_decision(decision)` konwertuje `Decision` (w tym `Path`) do słownika JSON.
 - `WindupLanguageSpecialist(model_path)` implementuje `LocalSpecialist` (`mode="solve"`)
   oraz zachowuje `predict(text) -> LanguagePrediction` (leniwe ładowanie).
+- `ToolHintsSpecialist(catalog_path, settings=SelectorSettings())`
+  (`specialists/tool_hints.py`, `name="tool_hints"`, `mode="enrich"`): przy pierwszym `run()`
+  wczytuje katalog (`tools.read_catalog` → `Catalog(tools, sha256)`) i buduje `ToolSelector`.
+  `tools.SelectorSettings(threshold=0.5, max_candidates=3)` to jedyne miejsce reguł tych
+  parametrów (próg skończony > 0, liczba kandydatów całkowita >= 1), używane przez konfigurację,
+  specjalistę i `ToolSelector`. Każde trafienie to
+  `ContextItem(kind="tool_hint", source="tool_hints", content="<id> (<name>): <description>",
+  score=<liczba dopasowanych słów kluczowych, nie prawdopodobieństwo>)`, `reason="matched_keywords"`.
+  Brak trafień → abstynencja `reason="no_matching_tool"`; błąd pliku/JSON/walidacji katalogu →
+  `SpecialistRuntimeError("Cannot load tool catalog ...")` (w `Gate`: `fallback`
+  `specialist_unavailable`). `model_version` to `tool-catalog-sha256-<hash pliku>`. Nigdy nie
+  uruchamia narzędzia.
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
   (domyślnie `min(0.4, min_score)` oraz `min(0.08, min_margin)`, zawsze `<=` odpowiedniego
-  progu `solve`), budżet kontekstu (`context_rejection_reason`), konfigurowalna etykieta
+  progu `solve`), budżet kontekstu (`context_rejection_reason`; każda pozycja liczy się jako
+  `context_item_chars(item) = len(content) + len(source) + len(path or "")`, bo `source` i `path`
+  trafiają do nagłówka `context_block` — długie ścieżki nie obchodzą `max_context_chars`. To dolne
+  ograniczenie, nie dokładny rozmiar promptu: stały tekst nagłówka, `kind`, linie, `score`, nowe
+  linie i ogrodzenie nie są liczone), konfigurowalna etykieta
   abstynencji i opcjonalna lista dozwolonych klas.
 - `load_splits(directory, *, allowed_labels=None)` wylicza dynamicznie zbiór klas z `train`
   (min. 2 klasy) i wymusza spójność z `validation`/`test` bez stałej 5-tki `LABELS`.
@@ -111,14 +135,23 @@ interfejs powinno zaktualizować tę sekcję):
   w przeciwnym razie `baselines["keyword"]` ma wartość `None`.
 - `compare_calibration(directory, uncalibrated_model, calibrated_model, split="validation", ...)` —
   porównanie kalibracji i dobór progów (2D suffix-sum z ograniczoną siatką `max_grid`) wyłącznie
-  na `validation`.
+  na `validation`; dostępne w CLI jako `compare-calibration` (opcjonalny `--output` zapisuje ten
+  sam JSON).
 - Artefakty modeli mają `schema_version` 1 (niekalibrowany) lub 2 (skalibrowany) i `artifact_kind`;
   stare artefakty schema 1 i 2 bez pól `labels`/`artifact_kind` nadal się wczytują.
 - `config.py`: `load_config(path) -> GateConfig` (wbudowane `tomllib`, ścieżki względne rozwiązywane
-  względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, rejestr `SPECIALIST_FACTORIES`,
+  względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, jeden rejestr
+  `SPECIALIST_KINDS: dict[str, SpecialistKind(keys, parse, build)]`; `SpecialistConfig(label, kind,
+  enabled, settings)` niesie typowane ustawienia rodzaju: `LanguageSettings(model)` dla
+  `windup_language` (`model` wymagany, gdy specjalista jest włączony) i
+  `ToolHintsSettings(catalog, selector: SelectorSettings)` dla `tool_hints` (`catalog` zawsze
+  wymagany, opcjonalnie `threshold` i `max_candidates`). Każde ustawienia podają
+  `check_files()`, które wywołuje `doctor`. Klucz spoza rodzaju jest odrzucany jako `Unknown keys`;
+  sekcja `[specialists.<etykieta>]` musi używać etykiety routera, np. `translate`;
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
   (z walidacją etykiet specjalistów i polityki względem `router.labels`).
-- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--socket PATH | --url http://127.0.0.1:PORT] [--timeout SEC] [--include-context-block] [--telemetry-log PATH] [--telemetry-no-text] [--telemetry-keep-paths]`, `serve [--config gate.toml] [--host 127.0.0.1 --port 8765 | --socket PATH] [--telemetry-log PATH] [--telemetry-no-text] [--telemetry-keep-paths]`, `export-logs [--input PATH] [--output PATH] [--source STR] [--default-label STR] [--limit N] [--force]`, `analyze`, `evaluate`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
+- CLI: `train [--calibrated --folds N]`, `preflight <prompt> [--workspace PATH] [--config gate.toml] [--socket PATH | --url http://127.0.0.1:PORT] [--timeout SEC] [--include-context-block] [--telemetry-log PATH] [--telemetry-no-text] [--telemetry-keep-paths]`, `serve [--config gate.toml] [--host 127.0.0.1 --port 8765 | --socket PATH] [--telemetry-log PATH] [--telemetry-no-text] [--telemetry-keep-paths]`, `export-logs [--input PATH] [--output PATH] [--source STR] [--default-label STR] [--limit N] [--force]`, `analyze`, `evaluate`, `compare-calibration --data PATH --uncalibrated-model PATH --calibrated-model PATH [--split validation] [--output PATH]` (owija `compare_calibration()`, wyłącznie `validation` — `--split test` jest odrzucany), `doctor [--config gate.toml] [--socket PATH]`; błędy specjalistów wypisywane ogólnie z nazwą `decision.handler`; `format_context_block()` używa dynamicznego ogrodzenia backtickowego odpornego na iniekcję.
+- `doctor.py`: read-only i offline `run_doctor(config_path=None, socket_path=None, *, private_dir=Path("data/private")) -> {"ok": bool, "checks": [{"name", "status": "ok"|"warn"|"error", "detail"}]}` bez importu `torch`/`sklearn`/`sentence_transformers`, bez ładowania wag i bez sieci. Sprawdza wersję Pythona (>= 3.11), obecność opcjonalnych pakietów (`importlib.util.find_spec`), poprawność `gate.toml`, istnienie pliku modelu routera i plików włączonych specjalistów (`settings.check_files()`: istnienie wag `windup_language`; istnienie i poprawność katalogu `tool_hints` przez `read_catalog`, bez wczytywania wag), katalog `data/private/` i jego uprawnienia (ostrzeżenie przy otwartych bitach group/other) oraz ścieżkę gniazda Unix (limit `AF_UNIX` 104 B na macOS / 108 B na Linuksie łącznie z NUL, kolizja z nie-socketem, uprawnienia katalogu nadrzędnego). CLI `doctor` wypisuje ten JSON na stdout i zwraca `0`, gdy brak `"error"`, albo `1` przy błędzie konfiguracji/modelu.
 - `telemetry.py`: opcjonalny, domyślnie wyłączony `TelemetryLogger(log_path=Path("data/private/logs.jsonl"), store_text=True, redact_secrets=True, redact_paths=True)` (katalog `0700`, plik `0600`, thread-safe append JSONL, redakcja wzorców sekretów i ścieżek użytkownika w kopii logu bez zmiany `Decision.request.text`), `Gate(..., telemetry=None)` zapisuje `timestamp`, `prompt_length`, `text`, `route`, `reason`, `handler`, `completed`, `prediction`, `specialist_latency_ms` i `error` (błąd zapisu `OSError` trafia na `stderr` i nie blokuje routingu). `export_samples()` deduplikuje po `normalized_text`, pomija puste/null `text`, nadaje `source="user-real-v1"`, deterministyczne `id`/`group_id` i `suggested_label`, odmawia nadpisania bez `force=True` oraz zapisu do publicznych katalogów (`data/demo`, `data/curated`, `reports`).
 - `server.py`: lokalny daemon HTTP (wyłącznie `127.0.0.1` z kontrolą nagłówka `Host` i `Content-Type: application/json` lub Unix domain socket `0600` z `umask 0177`, kontrolą UID klienta, detekcją aktywnego daemona i sprzątaniem po i-węźle; zero zewnętrznych zależności), endpointy `GET /health` i `POST /preflight` (wymagają absolutnej ścieżki `workspace`, zwracają `503` przy zajętym locku i `500` przy błędzie wewnętrznym), klient fail-open `preflight_via_daemon()` (zwraca jawny `fallback` z `handler=None` i powodami `"daemon_timeout"`, `"daemon_unavailable"` albo `"daemon_protocol_error"`). Kontrakt wire (`serialize_request`, `deserialize_request`, ścisłe `deserialize_decision`) znajduje się w `types.py`. Instrukcja hooków i pomiary latencji: [docs/integration-hooks.md](integration-hooks.md).
 

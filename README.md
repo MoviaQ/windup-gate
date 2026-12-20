@@ -23,63 +23,73 @@ Potrzebne: Python 3.11+ i `uv`. Uruchamiaj polecenia w katalogu projektu.
 
 ```bash
 uv sync --locked
-# Trening skalibrowanego modelu na rozszerzonym zbiorze syntetycznym curated (250 przykładów)
-.venv/bin/windup-gate train --data data/curated --output models/intent-curated-cal.joblib --calibrated --folds 5
-# Pre-flight z plikiem konfiguracyjnym gate.toml lub flagami CLI
+# Pre-flight z istniejącym skalibrowanym artefaktem z models/
 .venv/bin/windup-gate preflight 'Przetłumacz proszę wiadomość na angielski' \
-  --model models/intent-curated-cal.joblib
+  --model models/intent-calibrated.joblib
 .venv/bin/windup-gate preflight 'qxzvjk 987654321' \
-  --model models/intent-curated-cal.joblib
+  --model models/intent-calibrated.joblib
+# Przykład treningu nowego artefaktu (nie nadpisuje istniejących plików)
+.venv/bin/windup-gate train --data data/curated \
+  --output /tmp/windup-gate-calibrated.joblib --calibrated --folds 5
 ```
 
-Instalacja wymaga pobrania zależności. Trening i predykcja na dołączonych danych są lokalne
-i nie wymagają sieci ani GPU. `uv.lock` zapisuje wersje zależności.
+W tym checkoutcie dostępne są lokalne artefakty w `models/` (katalog jest ignorowany przez
+Git, więc wagi nie trafiają do repozytorium):
 
-W tym checkoutcie dostępny jest również wcześniejszy model demonstracyjny `models/intent.joblib`
-(z `data/demo`, 100 przykładów). Trening nigdy nie nadpisuje istniejącego pliku — dla nowych
-eksperymentów zawsze podawaj nową ścieżkę przez `--output`.
+- `models/intent-calibrated.joblib` — TF-IDF + regresja logistyczna wytrenowane na
+  `data/curated` (150 przykładów treningowych) i skalibrowane sigmoidą (`train --calibrated
+  --folds 5`, schemat artefaktu 2, `score_kind=sigmoid_calibrated_probability`),
+- `models/intent-curated.joblib` — ten sam zbiór `data/curated` bez kalibracji (schemat 1,
+  `score_kind=uncalibrated_probability`),
+- `models/intent.joblib` — starszy model demonstracyjny z `data/demo` (100 przykładów,
+  niekalibrowany).
+
+Flaga `train --calibrated` dopasowuje kalibrator sigmoid (`CalibratedClassifierCV`) na
+grupowanych foldach `GroupKFold` wyłącznie w obrębie podziału `train`; `--folds N` ustawia
+liczbę foldów (domyślnie 5, wymaga `--calibrated`). Bez `--calibrated` powstaje surowy model
+TF-IDF + regresja logistyczna. Trening nigdy nie nadpisuje istniejącego pliku — dla nowych
+eksperymentów podaj nową ścieżkę przez `--output`. Instalacja wymaga pobrania zależności;
+trening i predykcja na dołączonych danych są lokalne i nie wymagają sieci ani GPU. `uv.lock`
+zapisuje wersje zależności.
 
 ### Konfiguracja `gate.toml` i `preflight`
 
-Zamiast powtarzać progi i ścieżki modeli w flagach CLI, możesz zapisać je w lokalnym pliku
-`gate.toml` (czytanym wbudowanym `tomllib`, bez nowych zależności):
+Zamiast powtarzać progi i ścieżki modeli w flagach CLI, skopiuj gotowy szablon
+[`gate.toml.example`](gate.toml.example) jako swój lokalny `gate.toml`:
 
-```toml
-[router]
-model = "models/intent-curated-cal.joblib"
-
-[policy]
-min_score = 0.6
-min_margin = 0.15
-enrich_min_score = 0.4
-enrich_min_margin = 0.08
-max_context_chars = 12000
-max_context_items = 10
-
-[specialists.detect_language]
-enabled = true
-kind = "windup_language"
-model = "../language-recognition/public/windup-language-recog/model.pt"
+```bash
+cp gate.toml.example gate.toml
 ```
+
+Szablon zawiera router na `models/intent-calibrated.joblib`, przykładowe progi `solve`/`enrich`,
+budżet kontekstu, wyłączony przykład specjalisty `detect_language` oraz zakomentowaną sekcję
+pod przyszły `anna-grep` (WG-022). Plik jest czytany wbudowanym `tomllib`, bez nowych zależności.
 
 ```bash
 .venv/bin/windup-gate preflight 'Jaki to język?' --target-text 'Bonjour tout le monde' --config gate.toml
 .venv/bin/windup-gate preflight 'Znajdź błąd w tym kodzie' --workspace . --config gate.toml --include-context-block
 ```
 
-Ścieżki względne w `gate.toml` są rozwiązywane względem katalogu pliku konfiguracyjnego
-(przy uruchomieniu bez `--config` ścieżka `--model` jest względna względem bieżącego katalogu).
-Pole `context_block` (dodawane przy `--include-context-block`) wypełnia się dla specjalistów
-trybu `enrich` (np. planowanego `anna-grep` z WG-022); dla pozostałych tras wynosi `null`.
-Komenda `analyze` pozostaje dostępna dla kompatybilności z v1. Brak modelu zwraca jawny fallback
-oraz komunikat na stderr.
+Ścieżki względne w `gate.toml` są rozwiązywane względem katalogu pliku konfiguracyjnego;
+ścieżki podane flagami CLI (np. `--model`, `--language-model`) są względne względem bieżącego
+katalogu i nadpisują wartości z konfiguracji. Pole `context_block` (dodawane przy
+`--include-context-block`) wypełnia się dla specjalistów trybu `enrich` (np. planowanego
+`anna-grep` z WG-022); dla pozostałych tras wynosi `null`. Komenda `analyze` pozostaje dostępna
+dla kompatybilności z v1. Brak modelu zwraca jawny fallback oraz komunikat na stderr.
 
 ## Co oznacza wynik
 
-- `prediction.label`: przewidywana intencja (`translate`, `summarize`, `code_help`,
-  `detect_language` lub `other`).
-- `score`: niekalibrowana estymata prawdopodobieństwa, a nie gwarancja poprawności.
-- `margin`: różnica wyniku pierwszej i drugiej klasy.
+- `prediction.label`: przewidywana intencja z dynamicznej taksonomii modelu (w dołączonych
+  modelach: `code_help`, `detect_language`, `other`, `summarize`, `translate`).
+- `prediction.score` i `prediction.score_kind`: wynik zależny od artefaktu:
+  - `uncalibrated_probability` dla modeli bez kalibracji (np. `models/intent-curated.joblib`,
+    `models/intent.joblib`) — surowa estymata `predict_proba`,
+  - `sigmoid_calibrated_probability` dla `models/intent-calibrated.joblib` — prawdopodobieństwo
+    po kalibracji sigmoidem (lepiej skalibrowane na walidacji w raporcie WG-010, nadal nie jest
+    gwarancją poprawności),
+  - `embedding_logreg_probability` dla eksperymentalnego klasyfikatora embeddingowego (WG-013).
+  Wynik lokalnej identyfikacji języka (`result.confidence`) ma własny `score_kind` upstream.
+- `prediction.margin`: różnica wyniku pierwszej i drugiej klasy.
 - `route: local`: specjalista `mode="solve"` wykonał zadanie lokalnie; `result` zawiera wynik.
 - `route: enrich`: specjalista `mode="enrich"` przygotował kontekst dla dużego LLM (`context`, `completed=false`).
 - `route: assist`: intencja przyjęta przez politykę bez zarejestrowanego lokalnego specjalisty (`completed=false`).
@@ -87,9 +97,13 @@ oraz komunikat na stderr.
 - `completed`: `true` wyłącznie dla `route == "local"`; `enrich`, `assist` i `fallback` mają zawsze `false` oraz `result: null`.
 - `request`: oryginalne żądanie, zachowane bez skracania.
 
-Domyślne progi wynoszą `min_score=0.6`, `min_margin=0.15`. Są demonstracyjne,
-nie zostały skalibrowane. Możesz je zmieniać przez `--min-score` i `--min-margin`.
-Niższy próg zwiększa liczbę zaakceptowanych predykcji, ale może zwiększyć liczbę pomyłek.
+Domyślne progi polityki wynoszą `min_score=0.6`, `min_margin=0.15` dla `solve`/`assist`
+oraz `enrich_min_score=0.4`, `enrich_min_margin=0.08` dla `enrich`, z budżetem
+`max_chars=20000`, `max_context_chars=12000` i `max_context_items=10`. Są demonstracyjne,
+nie zostały niezależnie zwalidowane. Możesz je zmieniać w `gate.toml` albo flagami
+`--min-score`, `--min-margin`, `--enrich-min-score`, `--enrich-min-margin`,
+`--max-chars`, `--max-context-chars` i `--max-context-items`. Niższy próg zwiększa liczbę
+zaakceptowanych predykcji, ale może zwiększyć liczbę pomyłek.
 
 ```bash
 .venv/bin/windup-gate analyze 'Jaki to język?' --target-text 'Bonjour tout le monde'
@@ -107,7 +121,9 @@ Nie trenujemy drugiego detektora. Adapter używa `LanguageDetector.predict_detai
 z Twojego repo `MoviaQ/windup-language-recog`, przekazuje `target_text` i zachowuje jego
 decyzję `und`. Nie zastępuje jej najbardziej prawdopodobnym językiem.
 
-Przygotowanie: zaufana lokalna kopia tego repo, jej `model.pt` i opcjonalne zależności:
+Przygotowanie: zaufana lokalna kopia tego repo, jej wagi (`model.npz` w bieżącym wydaniu
+upstream; starsze checkpointy `model.pt` też są obsługiwane przez upstream) i opcjonalne
+zależności:
 
 ```bash
 uv sync --locked --extra language
@@ -120,14 +136,15 @@ Na tym komputerze istniejąca publiczna kopia jest w
 PYTHONPATH="../language-recognition/public/windup-language-recog" \
   .venv/bin/windup-gate analyze 'Jaki to język?' \
   --target-text 'Nie mogę zalogować się do mojego konta po zmianie hasła.' \
-  --language-model '../language-recognition/public/windup-language-recog/model.pt'
+  --language-model '../language-recognition/public/windup-language-recog/model.npz'
 ```
 
 Jeśli nie masz lokalnej kopii, pobierz ją jawnie przez
 `git clone https://github.com/MoviaQ/windup-language-recog.git ../windup-language-recog`
 i odpowiednio zmień obie ścieżki. Gate nie pobiera źródeł ani wag przy predykcji.
-Przetestowana wersja źródeł to `6504cfb2efe23eaf7ccc2009b3c97881e1e00309`; szczegóły
-wag, licencji i weryfikacji są w [raporcie integracji](reports/language-integration.md).
+Przetestowana wersja źródeł w pierwotnej integracji to
+`6504cfb2efe23eaf7ccc2009b3c97881e1e00309`; szczegóły wag, licencji i weryfikacji są w
+[raporcie integracji](reports/language-integration.md).
 Repo nie jest jeszcze instalowalnym pakietem Pythona, dlatego jego katalog umieszczamy
 na `PYTHONPATH`, zgodnie z instrukcją upstream. Wczytuj wyłącznie zaufany kod i wagi.
 
@@ -180,8 +197,10 @@ from windup_gate import Gate, Request
 from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.specialists.language import WindupLanguageSpecialist
 
-intent = IntentClassifier.load(Path("models/intent-curated-cal.joblib"))
-language = WindupLanguageSpecialist(Path("../windup-language-recog/model.pt"))
+intent = IntentClassifier.load(Path("models/intent-calibrated.joblib"))
+language = WindupLanguageSpecialist(
+    Path("../language-recognition/public/windup-language-recog/model.npz")
+)
 gate = Gate(intent, specialists={"detect_language": language})
 decision = gate.analyze(Request("Jaki to język?", target_text="Nie mogę się zalogować."))
 print(decision.route, decision.reason)
@@ -207,24 +226,47 @@ Domyślnie test rzeczywistych wag jest pomijany. Aby uruchomić go offline po pr
 
 ```bash
 PYTHONPATH="../language-recognition/public/windup-language-recog" \
-  WINDUP_LANGUAGE_TEST_MODEL="../language-recognition/public/windup-language-recog/model.pt" \
+  WINDUP_LANGUAGE_TEST_MODEL="../language-recognition/public/windup-language-recog/model.npz" \
   .venv/bin/python -m pytest -q tests/test_language.py
 ```
+
+## Daemon, hook i telemetria
+
+- `windup-gate serve --config gate.toml` uruchamia lokalny daemon (loopback `127.0.0.1`
+  albo gniazdo Unix) z ciepłym routerem i specjalistami; `preflight --socket`/`--url` jest
+  klientem z bezpiecznym fallbackiem. Gotowy skrypt hooka `UserPromptSubmit` i pomiary
+  latencji są w [dokumentacji integracji hooków](docs/integration-hooks.md), a szablon
+  skryptu w [`examples/windup-gate-preflight.sh`](examples/windup-gate-preflight.sh).
+- Opcjonalna telemetria jest domyślnie wyłączona. Włączasz ją jawnie przez
+  `--telemetry-log PATH`; w trybie daemona loguje `serve --telemetry-log PATH` (nie klient
+  `preflight --socket`). `windup-gate export-logs` deduplikuje logi do próbek JSONL w
+  `data/private/` z przeznaczeniem do ręcznego etykietowania.
 
 ## Układ
 
 ```text
 src/windup_gate/
-  types.py               # Request, Prediction, Decision i protokół specjalisty
-  data.py                # JSONL, walidacja podziałów, fingerprint danych
-  training.py            # trening i zapis modelu
-  specialists/intent.py  # odczyt modelu i predykcja
-  specialists/language.py # adapter istniejącego detektora, ładowany na żądanie
-  policy.py              # progi i powody odstąpienia od decyzji
-  gate.py                # routing i wykonanie lokalnej identyfikacji języka
-  evaluation.py          # raport klasyfikacji
-  cli.py                 # train / analyze / evaluate
+  types.py                  # Request, Prediction, Decision, ContextItem, kontrakt wire
+  data.py                   # JSONL, walidacja podziałów, fingerprint danych
+  training.py               # trening i zapis modelu (także kalibracja sigmoidem)
+  text.py                   # wspólna normalizacja tekstu
+  specialists/base.py       # LocalSpecialist i wyjątki specjalistów
+  specialists/intent.py     # odczyt modelu TF-IDF i predykcja
+  specialists/language.py   # adapter istniejącego detektora, ładowany na żądanie
+  specialists/embeddings.py # opcjonalny klasyfikator embeddingowy (eksperyment)
+  policy.py                 # progi solve/enrich i budżet kontekstu
+  gate.py                   # routing, rejestr specjalistów i wykonanie zadań
+  baselines.py              # deterministyczny baseline regułowy
+  tools.py                  # leksykalny selektor narzędzi z katalogu (WG-012)
+  evaluation.py             # raport klasyfikacji, kalibracji i doboru progów
+  config.py                 # wczytywanie i walidacja gate.toml + budowa Gate
+  server.py                 # lokalny daemon 127.0.0.1 / Unix socket i klient
+  telemetry.py              # opcjonalny lokalny log JSONL i eksport próbek
+  cli.py                    # CLI: train, preflight, serve, export-logs, analyze, evaluate
 ```
 
 Zamiast osobnych skryptów z pierwotnego planu używamy jednego CLI, żeby nie dublować
 logiki treningu i ewaluacji. Serwer HTTP, LLM i frontend nie są wymagane na tym etapie.
+
+Komendy CLI: `train`, `preflight`, `serve`, `export-logs`, `analyze` (kompatybilność z v1)
+i `evaluate`.

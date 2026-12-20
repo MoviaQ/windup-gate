@@ -1,13 +1,16 @@
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
 from windup_gate.tools import (
+    SelectorSettings,
     ToolSelector,
     evaluate_selection,
     load_catalog,
     load_queries,
+    read_catalog,
     select_threshold,
     validate_query_separation,
     whole_catalog_baseline,
@@ -176,3 +179,37 @@ def test_invalid_catalog_is_rejected(tmp_path):
     path.write_text(json.dumps({"tools": [{"id": "x"}]}), encoding="utf-8")
     with pytest.raises(ValueError):
         load_catalog(path)
+
+
+@pytest.mark.parametrize(
+    "kwargs,match",
+    [
+        ({"threshold": 0.0}, "threshold"),
+        ({"threshold": float("nan")}, "threshold"),
+        ({"threshold": float("inf")}, "threshold"),
+        ({"threshold": True}, "threshold"),
+        ({"threshold": "1"}, "threshold"),
+        ({"max_candidates": 0}, "max_candidates"),
+        ({"max_candidates": True}, "max_candidates"),
+        ({"max_candidates": 1.5}, "max_candidates"),
+    ],
+)
+def test_selector_settings_reject_invalid_values(kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        SelectorSettings(**kwargs)
+    tools = load_catalog(DATA / "catalog.json")
+    with pytest.raises(ValueError, match=match):
+        ToolSelector(tools, **kwargs)
+
+
+def test_selector_settings_normalize_threshold_to_float():
+    settings = SelectorSettings(threshold=1, max_candidates=2)
+    assert settings.threshold == 1.0
+    assert isinstance(settings.threshold, float)
+
+
+def test_read_catalog_hashes_the_parsed_bytes():
+    path = DATA / "catalog.json"
+    catalog = read_catalog(path)
+    assert catalog.tools == load_catalog(path)
+    assert catalog.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()

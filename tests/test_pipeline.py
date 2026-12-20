@@ -461,7 +461,7 @@ kind = "windup_language"
 
 
 def test_cli_preflight_enrich_route_through_real_gate(artifact, tmp_path, capsys, monkeypatch):
-    from windup_gate.config import SPECIALIST_FACTORIES
+    from windup_gate.config import SPECIALIST_KINDS, LanguageSettings, SpecialistKind
     from windup_gate.types import SpecialistMode, SpecialistOutcome
 
     class StubEnrich:
@@ -491,7 +491,11 @@ def test_cli_preflight_enrich_route_through_real_gate(artifact, tmp_path, capsys
                 ),
             )
 
-    monkeypatch.setitem(SPECIALIST_FACTORIES, "stub_enrich", lambda spec: StubEnrich())
+    monkeypatch.setitem(
+        SPECIALIST_KINDS,
+        "stub_enrich",
+        SpecialistKind(frozenset(), lambda *_: LanguageSettings(), lambda spec: StubEnrich()),
+    )
     cfg = tmp_path / "gate.toml"
     cfg.write_text(
         f"""
@@ -566,3 +570,134 @@ def test_format_context_block_handles_variants_and_resists_fence_injection():
     assert "path=src/x.py:7-7)" in block
     assert "score=" not in block
     assert injection in block
+
+
+def test_cli_compare_calibration_writes_report_and_rejects_test(tmp_path, capsys):
+    uncalibrated = tmp_path / "uncalibrated.joblib"
+    calibrated = tmp_path / "calibrated.joblib"
+    train(DATA, uncalibrated)
+    train_calibrated(DATA, calibrated, folds=5)
+    report_file = tmp_path / "reports" / "compare.json"
+
+    assert (
+        main(
+            [
+                "compare-calibration",
+                "--data",
+                str(DATA),
+                "--uncalibrated-model",
+                str(uncalibrated),
+                "--calibrated-model",
+                str(calibrated),
+                "--output",
+                str(report_file),
+            ]
+        )
+        == 0
+    )
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == json.loads(report_file.read_text(encoding="utf-8"))
+    assert printed["split"] == "validation"
+    assert set(printed["variants"]) == {"uncalibrated", "calibrated"}
+
+    assert (
+        main(
+            [
+                "compare-calibration",
+                "--data",
+                str(DATA),
+                "--uncalibrated-model",
+                str(uncalibrated),
+                "--calibrated-model",
+                str(calibrated),
+                "--split",
+                "test",
+            ]
+        )
+        == 2
+    )
+    assert "validation" in capsys.readouterr().err
+
+    assert (
+        main(
+            [
+                "compare-calibration",
+                "--data",
+                str(DATA),
+                "--uncalibrated-model",
+                str(tmp_path / "missing.joblib"),
+                "--calibrated-model",
+                str(calibrated),
+            ]
+        )
+        == 2
+    )
+    assert "error:" in capsys.readouterr().err
+
+
+def test_cli_compare_calibration_subprocess(tmp_path):
+    uncalibrated = tmp_path / "uncalibrated.joblib"
+    calibrated = tmp_path / "calibrated.joblib"
+    train(DATA, uncalibrated)
+    train_calibrated(DATA, calibrated, folds=5)
+    result = run_cli(
+        "compare-calibration",
+        "--data",
+        DATA,
+        "--uncalibrated-model",
+        uncalibrated,
+        "--calibrated-model",
+        calibrated,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["split"] == "validation"
+
+
+def test_cli_doctor_returns_json_and_exit_codes(tmp_path, capsys):
+    model = tmp_path / "intent.joblib"
+    train(DATA, model)
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text(f'[router]\nmodel = "{model.as_posix()}"\n', encoding="utf-8")
+
+    assert main(["doctor", "--config", str(cfg)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    names = {check["name"] for check in payload["checks"]}
+    assert {"python", "config", "router_model"} <= names
+
+    missing_cfg = tmp_path / "missing-model.toml"
+    missing_cfg.write_text('[router]\nmodel = "absent.joblib"\n', encoding="utf-8")
+    assert main(["doctor", "--config", str(missing_cfg)]) == 1
+    payload_missing = json.loads(capsys.readouterr().out)
+    assert payload_missing["ok"] is False
+    assert any(
+        check["name"] == "router_model" and check["status"] == "error"
+        for check in payload_missing["checks"]
+    )
+
+    bad_cfg = tmp_path / "bad.toml"
+    bad_cfg.write_text("[router\n", encoding="utf-8")
+    assert main(["doctor", "--config", str(bad_cfg)]) == 1
+    payload_bad = json.loads(capsys.readouterr().out)
+    assert payload_bad["ok"] is False
+    assert any(
+        check["name"] == "config" and check["status"] == "error" for check in payload_bad["checks"]
+    )
+
+    too_long = tmp_path / ("x" * 120) / "gate.sock"
+    assert main(["doctor", "--config", str(cfg), "--socket", str(too_long)]) == 1
+    payload_socket = json.loads(capsys.readouterr().out)
+    assert any(
+        check["name"] == "unix_socket_path" and check["status"] == "error"
+        for check in payload_socket["checks"]
+    )
+
+
+def test_cli_doctor_subprocess_keeps_json_on_error(tmp_path):
+    bad_cfg = tmp_path / "bad.toml"
+    bad_cfg.write_text("broken = [", encoding="utf-8")
+    result = run_cli("doctor", "--config", bad_cfg)
+    assert result.returncode == 1
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert any(check["status"] == "error" for check in payload["checks"])

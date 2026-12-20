@@ -8,8 +8,18 @@ from typing import cast
 import pytest
 
 from windup_gate.cli import main
-from windup_gate.config import ConfigError, GateConfig, SpecialistConfig, build_gate, load_config
+from windup_gate.config import (
+    ConfigError,
+    GateConfig,
+    LanguageSettings,
+    SpecialistConfig,
+    ToolHintsSettings,
+    build_gate,
+    load_config,
+)
 from windup_gate.specialists.language import WindupLanguageSpecialist
+from windup_gate.specialists.tool_hints import ToolHintsSpecialist
+from windup_gate.tools import SelectorSettings
 from windup_gate.training import train
 from windup_gate.types import Request, RouterKind
 
@@ -152,7 +162,7 @@ def test_build_gate_validates_specialist_and_policy_labels_against_router(tmp_pa
                 label="detect_langauge",
                 kind="windup_language",
                 enabled=True,
-                model=tmp_path / "m.pt",
+                settings=LanguageSettings(model=tmp_path / "m.pt"),
             ),
         ),
     )
@@ -249,3 +259,75 @@ def test_preflight_keeps_rules_router_from_config(tmp_path, capsys, flags, code)
     assert main(argv) == code
     if code == 0:
         assert '"score_kind": "rule_match"' in capsys.readouterr().out
+
+
+def _specialist_toml(tmp_path: Path, body: str) -> Path:
+    cfg_dir = tmp_path / "conf"
+    cfg_dir.mkdir(exist_ok=True)
+    cfg = cfg_dir / "gate.toml"
+    cfg.write_text(f"[specialists.translate]\n{body.strip()}\n", encoding="utf-8")
+    return cfg
+
+
+def test_config_builds_tool_hints_with_relative_catalog(tmp_path):
+    cfg = _specialist_toml(
+        tmp_path,
+        """
+kind = "tool_hints"
+catalog = "tools/catalog.json"
+threshold = 1
+max_candidates = 2
+""",
+    )
+    loaded = load_config(cfg)
+    expected = ToolHintsSettings(
+        catalog=cfg.parent.resolve() / "tools" / "catalog.json",
+        selector=SelectorSettings(threshold=1.0, max_candidates=2),
+    )
+    assert loaded.specialists[0].settings == expected
+    built = loaded.build_specialists()["translate"]
+    assert isinstance(built, ToolHintsSpecialist)
+    assert built.catalog_path == expected.catalog
+    assert built.settings == expected.selector
+
+
+def test_config_tool_hints_defaults(tmp_path):
+    cfg = _specialist_toml(tmp_path, 'kind = "tool_hints"\ncatalog = "c.json"')
+    built = load_config(cfg).build_specialists()["translate"]
+    assert isinstance(built, ToolHintsSpecialist)
+    assert built.settings == SelectorSettings(threshold=0.5, max_candidates=3)
+
+
+@pytest.mark.parametrize(
+    "body,match",
+    [
+        ('kind = "tool_hints"', "requires 'catalog'"),
+        ('kind = "tool_hints"\ncatalog = ""', "nonempty string"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = "1"', "threshold"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = true', "threshold"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = 0', "threshold"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nthreshold = inf', "threshold"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nmax_candidates = 1.5', "max_candidates"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nmax_candidates = 0', "max_candidates"),
+        ('kind = "tool_hints"\ncatalog = "c.json"\nmodel = "m.pt"', "Unknown keys"),
+        ('kind = "windup_language"\nmodel = "m.pt"\ncatalog = "c.json"', "Unknown keys"),
+        ('kind = "windup_language"\nmodel = "m.pt"\nthreshold = 1', "Unknown keys"),
+    ],
+)
+def test_config_rejects_invalid_tool_hints_settings(tmp_path, body, match):
+    with pytest.raises(ConfigError, match=match):
+        load_config(_specialist_toml(tmp_path, body))
+
+
+def test_build_rejects_settings_of_another_kind(tmp_path):
+    mismatched = GateConfig(
+        specialists=(
+            SpecialistConfig(
+                label="translate",
+                kind="tool_hints",
+                settings=LanguageSettings(model=tmp_path / "m.pt"),
+            ),
+        )
+    )
+    with pytest.raises(ConfigError, match="requires 'catalog'"):
+        mismatched.build_specialists()

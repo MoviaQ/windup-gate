@@ -12,6 +12,7 @@ from windup_gate.config import (
     DEFAULT_ROUTER_MODEL,
     ConfigError,
     GateConfig,
+    LanguageSettings,
     SpecialistConfig,
     build_gate,
     load_config,
@@ -97,14 +98,7 @@ def _apply_language_override(
     for spec in specialists:
         if spec.kind == "windup_language":
             matched = True
-            updated.append(
-                SpecialistConfig(
-                    label=spec.label,
-                    kind=spec.kind,
-                    enabled=spec.enabled,
-                    model=language_model,
-                )
-            )
+            updated.append(replace(spec, settings=LanguageSettings(model=language_model)))
         else:
             updated.append(spec)
     if not matched:
@@ -113,7 +107,7 @@ def _apply_language_override(
                 label=WindupLanguageSpecialist.name,
                 kind="windup_language",
                 enabled=True,
-                model=language_model,
+                settings=LanguageSettings(model=language_model),
             )
         )
     return tuple(updated)
@@ -194,6 +188,15 @@ def _cmd_train(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
     return train(args.data, args.output, seed=args.seed)
 
 
+def _write_json_output(payload: dict[str, Any], output_path: Path | None) -> None:
+    if output_path is None:
+        return
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
 def _cmd_evaluate(args: argparse.Namespace) -> dict[str, Any]:
     from windup_gate.evaluation import evaluate
 
@@ -204,12 +207,28 @@ def _cmd_evaluate(args: argparse.Namespace) -> dict[str, Any]:
         min_score=args.min_score,
         min_margin=args.min_margin,
     )
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
-            json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+    _write_json_output(output, args.output)
     return output
+
+
+def _cmd_compare_calibration(args: argparse.Namespace) -> dict[str, Any]:
+    from windup_gate.evaluation import compare_calibration
+
+    output = compare_calibration(
+        args.data,
+        args.uncalibrated_model,
+        args.calibrated_model,
+        split=args.split,
+    )
+    _write_json_output(output, args.output)
+    return output
+
+
+def _cmd_doctor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from windup_gate.doctor import run_doctor
+
+    report = run_doctor(args.config, args.socket)
+    return report, 0 if report["ok"] else 1
 
 
 def _cmd_preflight(
@@ -432,6 +451,30 @@ def parser() -> argparse.ArgumentParser:
     )
     report.add_argument("--min-score", type=float, default=0.6)
     report.add_argument("--min-margin", type=float, default=0.15)
+
+    calibration = commands.add_parser(
+        "compare-calibration",
+        help="Compare uncalibrated and calibrated models on the validation split",
+    )
+    calibration.add_argument("--data", type=Path, default=Path("data/demo"))
+    calibration.add_argument("--uncalibrated-model", type=Path, required=True)
+    calibration.add_argument("--calibrated-model", type=Path, required=True)
+    calibration.add_argument(
+        "--split",
+        choices=("validation", "test"),
+        default="validation",
+        help="Calibration comparison is validation-only; test is rejected",
+    )
+    calibration.add_argument("--output", type=Path, default=None)
+
+    doctor = commands.add_parser(
+        "doctor",
+        help="Run read-only offline diagnostics for config, models, packages and permissions",
+    )
+    doctor.add_argument("--config", type=Path, default=None, help="Path to gate.toml")
+    doctor.add_argument(
+        "--socket", type=Path, default=None, help="Unix domain socket path to validate"
+    )
     return root
 
 
@@ -439,13 +482,18 @@ def main(argv: list[str] | None = None) -> int:
     root_parser = parser()
     args = root_parser.parse_args(argv)
     try:
+        exit_code = 0
         if args.command == "serve":
             _cmd_serve(args, root_parser)
             return 0
-        if args.command == "train":
+        if args.command == "doctor":
+            output, exit_code = _cmd_doctor(args)
+        elif args.command == "train":
             output = _cmd_train(args, root_parser)
         elif args.command == "evaluate":
             output = _cmd_evaluate(args)
+        elif args.command == "compare-calibration":
+            output = _cmd_compare_calibration(args)
         elif args.command == "export-logs":
             output = _cmd_export_logs(args)
         else:
@@ -454,4 +502,4 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))
-    return 0
+    return exit_code
