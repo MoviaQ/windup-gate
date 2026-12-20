@@ -75,7 +75,8 @@ def test_redact_text_masks_secrets_and_paths():
         "db postgres://admin:hunter2@db.internal/app "
         "Authorization: Bearer eyJhbGciOi.abc.def password=supersecret "
         "api_key: my_secret_value /Users/alice/project/secret.py "
-        "/home/bob/.ssh/id_rsa ~/notes.txt C:\\Users\\carol\\file.txt "
+        "/home/bob/.ssh/id_rsa file:///Users/alice/doc.md file:///home/bob/key.pem "
+        "~/notes.txt C:\\Users\\carol\\file.txt C:/Users/dave/config.toml "
         "url https://example.com/home/docs"
     )
     redacted = redact_text(raw)
@@ -93,10 +94,14 @@ def test_redact_text_masks_secrets_and_paths():
         "my_secret_value",
         "/Users/alice/project/secret.py",
         "/home/bob/.ssh/id_rsa",
+        "file:///Users/alice/doc.md",
+        "file:///home/bob/key.pem",
         "~/notes.txt",
         "C:\\Users\\carol\\file.txt",
+        "C:/Users/dave/config.toml",
     ):
         assert sensitive not in redacted
+    assert "api_key: [REDACTED_SECRET]" in redacted
     assert "[REDACTED_SECRET]" in redacted
     assert "[REDACTED_PATH]" in redacted
     assert "https://example.com/home/docs" in redacted
@@ -304,6 +309,12 @@ def test_telemetry_handles_lone_surrogate_and_nan_without_crashing(
     assert decision.route == "assist"
     row = json.loads(log_path.read_text(encoding="utf-8").strip())
     assert row["text"] == "hi \ud800"
+
+    export_path = tmp_path / "surrogate_export.jsonl"
+    summary = export_samples(log_path, export_path)
+    assert summary["exported"] == 1
+    exported = json.loads(export_path.read_text(encoding="utf-8").strip())
+    assert exported["text"] == "hi \ud800"
 
     nan_gate = Gate(_StubRouter("translate", score=float("nan")), telemetry=logger)
     nan_decision = nan_gate.analyze(Request("Przetłumacz"))

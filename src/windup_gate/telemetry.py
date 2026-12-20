@@ -62,14 +62,14 @@ _SECRET_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
             r"(?i)\b([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|passwd))"
-            r"\s*([=:])\s*['\"]?[^\s'\",;]{4,}['\"]?"
+            r"(\s*[=:]\s*)['\"]?[^\s'\",;]{4,}['\"]?"
         ),
         r"\1\2[REDACTED_SECRET]",
     ),
 )
 _PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
-        re.compile(r"(?<![A-Za-z0-9_.:/-])/(?:Users|home)/[^\s'\"<>|,;)]+"),
+        re.compile(r"(?:file://|(?<![A-Za-z0-9_.:/-]))/(?:Users|home)/[^\s'\"<>|,;)]+"),
         "[REDACTED_PATH]",
     ),
     (
@@ -77,7 +77,7 @@ _PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
         "[REDACTED_PATH]",
     ),
     (
-        re.compile(r"\b[A-Za-z]:\\Users\\[^\s'\"<>|,;)]+"),
+        re.compile(r"\b[A-Za-z]:[\\/]Users[\\/][^\s'\"<>|,;)]+"),
         "[REDACTED_PATH]",
     ),
 )
@@ -291,7 +291,7 @@ def export_samples(
             continue
         seen_texts.add(key)
 
-        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+        digest = hashlib.sha256(key.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]
         prediction = record.get("prediction")
         suggested_label = (
             prediction.get("label")
