@@ -109,6 +109,13 @@ def read_auth_token(env_name: str) -> str:
     return _validate_auth_token(token)
 
 
+def _parse_content_length(raw: str | None) -> int | None:
+    """Return the declared body length, or None when missing or malformed."""
+    if raw is None or not raw.isascii() or not raw.isdigit() or len(raw) > 18:
+        return None
+    return int(raw)
+
+
 def _validate_positive_timeout(name: str, value: float) -> float:
     if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
         raise ValueError(f"{name} must be a finite positive number")
@@ -217,9 +224,9 @@ def _make_handler(
             if hmac.compare_digest(given, f"Bearer {auth_token}".encode("ascii")):
                 return True
             # Drain a bounded body so closing the socket does not reset the client's read.
-            length = self.headers.get("Content-Length") or ""
-            if length.isascii() and length.isdigit() and int(length) <= service.max_body_bytes:
-                self.rfile.read(int(length))
+            length = _parse_content_length(self.headers.get("Content-Length"))
+            if length is not None and length <= service.max_body_bytes:
+                self.rfile.read(length)
             self._send_json(401, {"error": "unauthorized"})
             return False
 
@@ -242,11 +249,10 @@ def _make_handler(
             if media_type != "application/json":
                 self._send_json(415, {"error": "Content-Type must be application/json"})
                 return
-            raw_length = self.headers.get("Content-Length")
-            if raw_length is None or not raw_length.isascii() or not raw_length.isdigit():
+            content_length = _parse_content_length(self.headers.get("Content-Length"))
+            if content_length is None:
                 self._send_json(400, {"error": "missing or invalid Content-Length header"})
                 return
-            content_length = int(raw_length)
             if content_length > service.max_body_bytes:
                 self._send_json(413, {"error": "request body exceeds size limit"})
                 return
@@ -539,7 +545,9 @@ def check_health(
     )
     status, payload = _http_json_request(target, "GET", "/health")
     if status != 200 or not isinstance(payload, dict):
-        raise RuntimeError(f"Daemon health check failed (status {status}): {payload}")
+        # A peer may reflect the Authorization header, so its body is not repeated.
+        detail = "" if auth_token is not None else f": {payload}"
+        raise RuntimeError(f"Daemon health check failed (status {status}){detail}")
     return payload
 
 
@@ -578,10 +586,12 @@ def preflight_via_daemon(
         return _daemon_fallback(resolved_request, "daemon_protocol_error", str(exc))
 
     if status != 200:
-        detail = payload.get("error") if isinstance(payload, dict) else str(payload)
-        return _daemon_fallback(
-            resolved_request, "daemon_protocol_error", f"Daemon returned HTTP {status}: {detail}"
-        )
+        message = f"Daemon returned HTTP {status}"
+        # A peer may reflect the Authorization header, so its body is not repeated.
+        if auth_token is None:
+            detail = payload.get("error") if isinstance(payload, dict) else str(payload)
+            message = f"{message}: {detail}"
+        return _daemon_fallback(resolved_request, "daemon_protocol_error", message)
     try:
         return deserialize_decision(payload, resolved_request)
     except ValueError as exc:

@@ -64,6 +64,10 @@ bez spacji. Jeśli zmienna jest pusta lub nie istnieje, daemon i klient kończą
 błędny token daje po stronie klienta fail-open `fallback` (`daemon_protocol_error`, HTTP 401).
 Gniazdo Unix nie używa tokena — chronią je prawa `0600` i kontrola UID.
 
+**Token nie uwierzytelnia serwera.** Gdy daemon nie działa, inny lokalny użytkownik może zająć
+port i otrzymać token od klienta (a potem użyć go wobec prawdziwego daemona). Na komputerach
+współdzielonych używaj `--socket`.
+
 ### Rozgrzewanie (`--warmup`)
 
 `serve --warmup` po rozpoczęciu nasłuchu ładuje w tle skonfigurowanych specjalistów, którzy

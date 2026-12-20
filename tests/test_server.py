@@ -843,3 +843,32 @@ def test_parallel_requests_are_serialized_by_the_lock(tmp_path):
     assert len(statuses) == 4
     assert set(statuses) == {200, 503}
     assert specialist.peak == 1
+
+
+def test_client_never_repeats_a_reflected_token(monkeypatch):
+    monkeypatch.setattr(
+        "windup_gate.server._http_json_request",
+        lambda *a, **k: (401, {"error": f"Bearer {_TOKEN}"}),
+    )
+    url = "http://127.0.0.1:1"
+    decision = preflight_via_daemon(Request("hi"), url=url, auth_token=_TOKEN)
+    assert "401" in (decision.error or "")
+    assert _TOKEN not in (decision.error or "")
+    with pytest.raises(RuntimeError) as health_error:
+        check_health(url=url, auth_token=_TOKEN)
+    assert _TOKEN not in str(health_error.value)
+
+
+@pytest.mark.parametrize(("token", "expected"), [(None, 400), (_TOKEN, 401)])
+def test_oversized_content_length_digits_get_a_response(token, expected, capsys):
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built, auth_token=token) as server:
+        assert isinstance(server, GateHTTPServer)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=2.0)
+        try:
+            headers = {"Content-Type": "application/json", "Content-Length": "9" * 5000}
+            conn.request("POST", "/preflight", headers=headers)
+            assert conn.getresponse().status in {expected, 413}
+        finally:
+            conn.close()
+    assert "Traceback" not in capsys.readouterr().err
