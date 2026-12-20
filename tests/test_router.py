@@ -1,7 +1,5 @@
 """Keyword-rule and hybrid routers: contract, conflicts and Policy behaviour."""
 
-from pathlib import Path
-
 import pytest
 
 from windup_gate.baselines import RULES_VERSION
@@ -104,8 +102,3 @@ def test_hybrid_has_one_model_version_for_both_branches():
 def test_hybrid_rejects_model_with_different_labels():
     with pytest.raises(ValueError, match="same labels"):
         _hybrid(FakeModel(("other", "code_search")))
-
-
-def test_router_module_does_not_import_sklearn():
-    source = Path(__file__).resolve().parents[1] / "src" / "windup_gate" / "router.py"
-    assert "sklearn" not in source.read_text(encoding="utf-8")

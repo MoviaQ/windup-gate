@@ -11,8 +11,6 @@ from dataclasses import replace
 from windup_gate.baselines import RULES_VERSION, RuleResult, classify
 from windup_gate.types import LEGACY_V1_LABELS, Prediction, Router
 
-_ABSTAINED = "other"
-
 
 class KeywordRuleRouter:
     labels: tuple[str, ...] = LEGACY_V1_LABELS
