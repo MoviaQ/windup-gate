@@ -1,0 +1,223 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types, data integrity & regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dev environment
+        run: uv sync --locked --group dev --python 3.13
+
+      - name: Validate GitHub Actions workflow (actionlint)
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/ci.yml
+
+      - name: Check formatting (ruff format)
+        run: uv run --no-sync ruff format --check .
+
+      - name: Lint with strict rules (ruff check)
+        run: uv run --no-sync ruff check .
+
+      - name: Type check (pyright standard + strict rules)
+        run: uv run --no-sync pyright
+
+      - name: Audit locked dependencies for known CVEs (pip-audit)
+        run: |
+          uv export --locked --no-emit-project --group dev --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+
+      - name: Guard against committed weights or private logs
+        run: |
+          tracked=$(git ls-files models data/private)
+          if [ -n "$tracked" ]; then
+            echo "Refusing committed model artifacts or private logs:"
+            echo "$tracked"
+            exit 1
+          fi
+
+      - name: Verify datasets, frozen manifest, and validation regression gate
+        run: uv run --no-sync python scripts/ci_checks.py all
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11"
+            coverage: false
+          - os: ubuntu-latest
+            python-version: "3.13"
+            coverage: true
+          - os: macos-latest
+            python-version: "3.13"
+            coverage: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dev environment
+        run: uv sync --locked --group dev --python ${{ matrix.python-version }}
+
+      - name: Run pytest with coverage
+        if: matrix.coverage
+        run: uv run --no-sync pytest -q --cov=windup_gate --cov-report=term-missing --cov-fail-under=80
+
+      - name: Run pytest
+        if: ${{ !matrix.coverage }}
+        run: uv run --no-sync pytest -q
+
+  build-smoke:
+    name: Build wheel, CLI & daemon smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Install built wheel into isolated environment
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/smoke-venv"
+          uv pip install --python "$RUNNER_TEMP/smoke-venv/bin/python" dist/*.whl
+
+      - name: Verify lazy imports, CLI and Unix-socket daemon end-to-end
+        working-directory: ${{ runner.temp }}
+        run: |
+          py="$RUNNER_TEMP/smoke-venv/bin/python"
+          cli="$RUNNER_TEMP/smoke-venv/bin/windup-gate"
+
+          "$py" -c '
+          import sys, windup_gate
+          heavy = ("sklearn", "torch", "sentence_transformers", "joblib")
+          leaked = [m for m in heavy if m in sys.modules]
+          assert not leaked, f"Unexpected eager imports: {leaked}"
+          print("lazy imports OK:", windup_gate.__version__)
+          '
+
+          "$cli" --help > /dev/null
+          "$cli" preflight --help > /dev/null
+
+          model="$RUNNER_TEMP/intent-demo-cal.joblib"
+          "$cli" train --data "$GITHUB_WORKSPACE/data/demo" --output "$model" --calibrated --folds 3
+
+          decision_json="$("$cli" preflight "Przetłumacz wiadomość na angielski" --model "$model")"
+          "$py" -c '
+          import json, sys
+          data = json.loads(sys.argv[1])
+          assert data["request"]["text"] == "Przetłumacz wiadomość na angielski", data
+          assert data["route"] in ("assist", "fallback"), data
+          assert data["completed"] is False, data
+          assert data["result"] is None, data
+          print("preflight invariant OK:", data["route"], data["reason"])
+          ' "$decision_json"
+
+          # Keep held-out test split untouched: evaluate validation only.
+          eval_json="$("$cli" evaluate --data "$GITHUB_WORKSPACE/data/demo" --model "$model" --split validation)"
+          "$py" -c '
+          import json, sys
+          data = json.loads(sys.argv[1])
+          assert data["split"] == "validation", data
+          assert data["count"] == 20, data
+          assert 0.0 <= data["macro_f1"] <= 1.0, data
+          print("evaluate validation OK: macro_f1=", round(data["macro_f1"], 4))
+          ' "$eval_json"
+
+          # Verify packaged daemon lifecycle: serve -> socket perms -> preflight -> SIGTERM cleanup.
+          sock_dir="$RUNNER_TEMP/gate-sock"
+          mkdir -m 700 "$sock_dir"
+          sock="$sock_dir/gate.sock"
+          cfg="$RUNNER_TEMP/gate.toml"
+          cat > "$cfg" <<EOF
+          [router]
+          model = "$model"
+          EOF
+
+          "$cli" serve --config "$cfg" --socket "$sock" > "$RUNNER_TEMP/daemon.out" 2> "$RUNNER_TEMP/daemon.err" &
+          daemon_pid=$!
+          trap 'kill -TERM "$daemon_pid" 2>/dev/null || true; wait "$daemon_pid" 2>/dev/null || true' EXIT
+
+          for _ in $(seq 1 150); do
+            if [ -S "$sock" ]; then
+              break
+            fi
+            if ! kill -0 "$daemon_pid" 2>/dev/null; then
+              echo "Daemon exited prematurely:"
+              cat "$RUNNER_TEMP/daemon.err"
+              exit 1
+            fi
+            sleep 0.1
+          done
+          if [ ! -S "$sock" ]; then
+            echo "Timed out waiting for daemon socket:"
+            cat "$RUNNER_TEMP/daemon.err"
+            exit 1
+          fi
+
+          "$py" -c '
+          import os, stat, sys
+          mode = stat.S_IMODE(os.lstat(sys.argv[1]).st_mode)
+          assert mode == 0o600, f"Expected 0600 socket permissions, got {oct(mode)}"
+          print("daemon socket mode OK:", oct(mode))
+          ' "$sock"
+
+          daemon_json="$("$cli" preflight "Przetłumacz wiadomość na angielski" --socket "$sock" --timeout 5)"
+          "$py" -c '
+          import json, sys
+          data = json.loads(sys.argv[1])
+          assert data["request"]["text"] == "Przetłumacz wiadomość na angielski", data
+          assert data["route"] in ("assist", "fallback"), data
+          assert data["completed"] is False, data
+          assert data["result"] is None, data
+          print("daemon preflight OK:", data["route"], data["reason"])
+          ' "$daemon_json"
+
+          kill -TERM "$daemon_pid"
+          wait "$daemon_pid"
+          trap - EXIT
+          test ! -e "$sock" || { echo "Daemon failed to unlink socket on SIGTERM"; exit 1; }
+          echo "daemon SIGTERM cleanup OK"

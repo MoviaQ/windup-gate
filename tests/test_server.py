@@ -498,7 +498,10 @@ def test_timeout_and_missing_daemon_return_safe_fallback(tmp_path, capsys):
     assert "Daemon unavailable:" in captured.err
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.1", "example.com", "::"])
+@pytest.mark.parametrize(
+    "host",
+    ["0.0.0.0", "192.168.1.1", "example.com", "::"],  # noqa: S104 - verifying rejection
+)
 def test_server_rejects_non_loopback_hosts(host):
     with pytest.raises(ValueError, match="non-loopback"):
         validate_loopback_host(host)

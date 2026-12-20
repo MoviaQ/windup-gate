@@ -252,21 +252,20 @@ def test_custom_taxonomy_end_to_end_train_calibrate_gate_and_evaluate(tmp_path):
         "other": "jaka pogoda przepis ciasto urlop",
     }
     for split, groups_per_label in (("train", 4), ("validation", 2), ("test", 2)):
-        rows = []
-        for label in custom_labels:
-            for idx in range(groups_per_label):
-                rows.append(
-                    json.dumps(
-                        {
-                            "id": f"{split}-{label}-{idx}",
-                            "text": f"{templates[label]} {split} wariant {idx}",
-                            "label": label,
-                            "group_id": f"{split}-{label}-g{idx}",
-                            "source": "custom-test-fixture",
-                        },
-                        ensure_ascii=False,
-                    )
-                )
+        rows = [
+            json.dumps(
+                {
+                    "id": f"{split}-{label}-{idx}",
+                    "text": f"{templates[label]} {split} wariant {idx}",
+                    "label": label,
+                    "group_id": f"{split}-{label}-g{idx}",
+                    "source": "custom-test-fixture",
+                },
+                ensure_ascii=False,
+            )
+            for label in custom_labels
+            for idx in range(groups_per_label)
+        ]
         (data_dir / f"{split}.jsonl").write_text("\n".join(rows), encoding="utf-8")
 
     splits = load_splits(data_dir)

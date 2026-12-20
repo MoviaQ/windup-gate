@@ -61,7 +61,7 @@ def test_rejects_missing_or_malformed_data(tmp_path, write_splits):
         load_splits(tmp_path)
     write_splits(tmp_path)
     (tmp_path / "test.jsonl").write_text("not json", encoding="utf-8")
-    with pytest.raises(DatasetError, match="test.jsonl"):
+    with pytest.raises(DatasetError, match=r"test\.jsonl"):
         load_splits(tmp_path)
 
 

@@ -2,6 +2,7 @@ import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -39,8 +40,11 @@ def backend(tmp_path, monkeypatch):
     calls: list[tuple[str, str]] = []
 
     class Backend:
-        languages = ["pl", "en"]
-        encoding_options = {"max_length": 2000, "preprocessing": "ticket_v2"}
+        languages: ClassVar[list[str]] = ["pl", "en"]
+        encoding_options: ClassVar[dict[str, object]] = {
+            "max_length": 2000,
+            "preprocessing": "ticket_v2",
+        }
 
         def __init__(self, model_path):
             calls.append(("load", str(model_path)))

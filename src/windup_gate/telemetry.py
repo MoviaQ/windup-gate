@@ -113,7 +113,7 @@ def _ensure_private_parent(path: Path) -> None:
     for directory in reversed(missing):
         directory.mkdir(mode=0o700, exist_ok=True)
         if os.name == "posix":
-            os.chmod(directory, 0o700)
+            directory.chmod(0o700)
 
 
 def _ensure_not_public_path(path: Path) -> None:
@@ -156,7 +156,7 @@ def _write_private_atomic(path: Path, data: bytes) -> None:
             os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-        os.replace(tmp_path, path)
+        tmp_path.replace(path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise

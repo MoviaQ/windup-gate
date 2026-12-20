@@ -301,7 +301,7 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
         old_umask = os.umask(0o177)
         try:
             super().__init__(str(self.socket_path), handler)
-            os.chmod(self.socket_path, 0o600)
+            self.socket_path.chmod(0o600)
         finally:
             os.umask(old_umask)
         self._socket_inode = os.lstat(self.socket_path).st_ino

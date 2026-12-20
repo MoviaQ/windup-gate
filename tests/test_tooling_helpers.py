@@ -42,7 +42,7 @@ def test_benchmark_common_percentile_and_memory():
 def test_curated_build_refuses_overwrite_without_force_and_matches_frozen_manifest(tmp_path):
     build = _load_module("curated_build", ROOT / "data" / "curated" / "build.py")
     frozen = json.loads((ROOT / "data" / "curated" / "manifest.json").read_text(encoding="utf-8"))
-    assert build.CURATED_V1_LABELS == tuple(frozen["labels"])
+    assert tuple(frozen["labels"]) == build.CURATED_V1_LABELS
     assert not hasattr(build, "LABELS")
 
     manifest = build.build_dataset(tmp_path)

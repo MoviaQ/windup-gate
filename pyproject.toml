@@ -30,13 +30,47 @@ pythonpath = ["src"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+extend-exclude = ["docs/research", "plans"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "A",
+    "BLE",
+    "C4",
+    "ERA",
+    "FLY",
+    "PERF",
+    "PIE",
+    "PTH",
+    "RET",
+    "RUF",
+    "S",
+    "SIM",
+    "TID",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S603"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "benchmarks", "scripts", "data/curated/build.py"]
 venvPath = "."
 venv = ".venv"
-typeCheckingMode = "basic"
+typeCheckingMode = "standard"
 pythonVersion = "3.11"
+reportUnnecessaryComparison = "error"
+reportUnnecessaryCast = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+reportConstantRedefinition = "error"
+reportAssertAlwaysTrue = "error"
+reportMatchNotExhaustive = "error"
+reportUnusedImport = "error"
+reportUnusedVariable = "error"
+reportUnusedFunction = "error"
+reportUnusedClass = "error"
+reportDuplicateImport = "error"

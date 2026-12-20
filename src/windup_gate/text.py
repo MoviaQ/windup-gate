@@ -6,7 +6,7 @@ import unicodedata
 # tłumaczenia"; it does not model Polish negation in general.
 NEGATION_MARKERS = frozenset({"nie", "zamiast", "bez"})
 
-_PUNCTUATION = ".,;:!?()[]{}\"'„”…—–-"
+_PUNCTUATION = ".,;:!?()[]{}\"'„”…—\u2013-"
 
 
 def normalized_text(text: str) -> str:

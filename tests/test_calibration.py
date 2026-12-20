@@ -187,7 +187,7 @@ def test_threshold_selection_rejects_out_of_range_scores():
 
 
 def test_threshold_selection_matches_brute_force_reference():
-    rng = random.Random(20261214)
+    rng = random.Random(20261214)  # noqa: S311 - deterministic property test seed
     labels = ("translate", "summarize", "other")
     for _ in range(30):
         n = rng.randint(5, 25)
@@ -336,7 +336,7 @@ def test_calibration_summary_scores_perfect_predictions():
             score=0.5,
             margin=0.5,
             model_version="test",
-            scores={label: 0.1 for label in LEGACY_V1_LABELS},
+            scores=dict.fromkeys(LEGACY_V1_LABELS, 0.1),
         )
     ]
     with pytest.raises(ValueError, match="sum to 1"):

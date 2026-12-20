@@ -5,6 +5,7 @@ encoder without installing PyTorch. The default loader uses a trusted local
 sentence-transformers model and never downloads during prediction.
 """
 
+import importlib
 import platform
 from collections.abc import Callable
 from pathlib import Path
@@ -154,13 +155,13 @@ class EmbeddingIntentClassifier:
             raise EmbeddingError("Missing encoder model name")
         if encoder is None:
             try:
-                from sentence_transformers import SentenceTransformer
+                sentence_encoder = importlib.import_module(
+                    "sentence_transformers"
+                ).SentenceTransformer(model_name, local_files_only=True)
             except ImportError as exc:
                 raise EmbeddingError(
                     "sentence-transformers is missing; install the embeddings extra"
                 ) from exc
-            try:
-                sentence_encoder = SentenceTransformer(model_name, local_files_only=True)
             except (OSError, ValueError, RuntimeError) as exc:
                 raise EmbeddingError(
                     f"Cannot load local encoder {model_name}: {exc}; "

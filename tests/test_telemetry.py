@@ -271,10 +271,10 @@ def test_export_samples_rejects_public_repo_directories(
 def test_private_permissions_do_not_chmod_existing_parent_and_tighten_files(tmp_path: Path):
     existing_dir = tmp_path / "existing"
     existing_dir.mkdir(mode=0o755)
-    os.chmod(existing_dir, 0o755)
+    existing_dir.chmod(0o755)
     log_path = existing_dir / "logs.jsonl"
     log_path.write_text("", encoding="utf-8")
-    os.chmod(log_path, 0o644)
+    log_path.chmod(0o644)
 
     logger = TelemetryLogger(log_path)
     gate = Gate(_StubRouter("translate"), telemetry=logger)
