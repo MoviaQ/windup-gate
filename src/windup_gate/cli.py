@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from windup_gate.server import (
     DEFAULT_REQUEST_TIMEOUT,
     create_server,
     preflight_via_daemon,
+    read_auth_token,
     serve_until_signal,
 )
 from windup_gate.specialists.language import WindupLanguageSpecialist
@@ -138,6 +140,10 @@ def _build_telemetry(args: argparse.Namespace) -> TelemetryLogger | None:
     )
 
 
+def _read_token_flag(args: argparse.Namespace) -> str | None:
+    return None if args.auth_token_env is None else read_auth_token(args.auth_token_env)
+
+
 def _preflight_local(args: argparse.Namespace, request: Request) -> Decision:
     base = load_config(args.config) if args.config else GateConfig()
     router_model = args.model if args.model is not None else base.router_model
@@ -176,6 +182,7 @@ def _preflight_daemon(
         url=args.url,
         socket_path=args.socket,
         timeout=args.timeout,
+        auth_token=_read_token_flag(args),
     )
     _report_decision_error(decision)
     return decision
@@ -215,6 +222,8 @@ def _cmd_preflight(
 ) -> dict[str, Any]:
     if args.workspace is not None and not args.workspace.is_dir():
         raise ValueError(f"Workspace directory does not exist: {args.workspace}")
+    if args.auth_token_env is not None and args.url is None:
+        root_parser.error("--auth-token-env requires --url")
     request = Request(
         text=args.text,
         target_text=args.target_text,
@@ -235,6 +244,9 @@ def _cmd_preflight(
 def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -> None:
     if args.socket is not None and (args.host is not None or args.port is not None):
         root_parser.error("Use either --socket or --host/--port, not both")
+    if args.socket is not None and args.auth_token_env is not None:
+        root_parser.error("--auth-token-env applies to TCP only, not --socket")
+    auth_token = _read_token_flag(args)
     config = load_config(args.config) if args.config else GateConfig()
     built = build_gate(config)
     built.gate.telemetry = _build_telemetry(args)
@@ -248,13 +260,15 @@ def _cmd_serve(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
         port=port,
         socket_path=args.socket,
         request_timeout=args.request_timeout,
+        auth_token=auth_token,
     )
-    serve_until_signal(
-        server,
-        on_ready=lambda: print(
-            f"windup-gate daemon listening on {server.endpoint}", file=sys.stderr, flush=True
-        ),
-    )
+
+    def on_ready() -> None:
+        print(f"windup-gate daemon listening on {server.endpoint}", file=sys.stderr, flush=True)
+        if args.warmup:
+            threading.Thread(target=server.service.warmup, daemon=True).start()
+
+    serve_until_signal(server, on_ready=on_ready)
 
 
 def _cmd_export_logs(args: argparse.Namespace) -> dict[str, Any]:
@@ -334,6 +348,7 @@ def parser() -> argparse.ArgumentParser:
         url=None,
         timeout=DEFAULT_CLIENT_TIMEOUT,
         include_context_block=False,
+        auth_token_env=None,
     )
 
     preflight = commands.add_parser(
@@ -362,6 +377,12 @@ def parser() -> argparse.ArgumentParser:
         "--url",
         default=None,
         help="Send preflight request to a running local daemon URL (http://127.0.0.1:PORT)",
+    )
+    preflight.add_argument(
+        "--auth-token-env",
+        default=None,
+        metavar="VAR",
+        help="Name of the environment variable holding the daemon Bearer token (--url only)",
     )
     preflight.add_argument(
         "--timeout",
@@ -402,6 +423,17 @@ def parser() -> argparse.ArgumentParser:
         type=float,
         default=DEFAULT_REQUEST_TIMEOUT,
         help=f"Per-request socket timeout in seconds (default: {DEFAULT_REQUEST_TIMEOUT})",
+    )
+    serve.add_argument(
+        "--auth-token-env",
+        default=None,
+        metavar="VAR",
+        help="Require a Bearer token read from this environment variable (TCP only)",
+    )
+    serve.add_argument(
+        "--warmup",
+        action="store_true",
+        help="Load configured specialists in the background once the daemon is listening",
     )
     _add_telemetry_flags(serve)
 

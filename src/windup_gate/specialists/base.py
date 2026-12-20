@@ -1,6 +1,6 @@
 """Protocol and shared exceptions for local execution and enrichment specialists."""
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from windup_gate.types import Request, SpecialistMode, SpecialistOutcome
 
@@ -32,4 +32,13 @@ class LocalSpecialist(Protocol):
         ``SpecialistInputError`` and operational failures (missing weights,
         timeouts, I/O or backend errors) into ``SpecialistRuntimeError``.
         """
+        ...
+
+
+@runtime_checkable
+class WarmableSpecialist(Protocol):
+    """Optional capability: load resources before the first request."""
+
+    def warmup(self) -> None:
+        """Load resources, raising ``SpecialistError`` on failure."""
         ...

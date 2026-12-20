@@ -5,6 +5,7 @@ Uses only the Python standard library. The server binds exclusively to
 keeps the loaded router and lazily warmed specialists in memory.
 """
 
+import hmac
 import http.client
 import json
 import math
@@ -16,13 +17,14 @@ import stat
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from windup_gate.config import BuiltGate
+from windup_gate.specialists.base import WarmableSpecialist
 from windup_gate.types import (
     Decision,
     Request,
@@ -91,6 +93,22 @@ def validate_loopback_url(url: str) -> tuple[str, int, str]:
     return "127.0.0.1", port, base_path
 
 
+def _validate_auth_token(token: str) -> str:
+    """Require printable ASCII without spaces; never echo the value."""
+    if not token or not all("!" <= char <= "~" for char in token):
+        raise ValueError("auth token must be nonempty printable ASCII without whitespace")
+    return token
+
+
+def read_auth_token(env_name: str) -> str:
+    """Read a Bearer token from the environment, failing closed when it is missing."""
+    token = os.environ.get(env_name)
+    if not token:
+        # The name is not echoed: a token pasted in its place would leak to stderr.
+        raise ValueError("The variable named by --auth-token-env is unset or empty")
+    return _validate_auth_token(token)
+
+
 def _validate_positive_timeout(name: str, value: float) -> float:
     if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
         raise ValueError(f"{name} must be a finite positive number")
@@ -125,6 +143,22 @@ class GateService:
             "specialists": sorted(gate.specialists),
         }
 
+    def warmup(self) -> None:
+        """Warm each capable specialist once; failures are reported and never raised."""
+        for label, specialist in self.built.gate.specialists.items():
+            if not isinstance(specialist, WarmableSpecialist):
+                continue
+            try:
+                with self._lock:
+                    specialist.warmup()
+            except ValueError as exc:
+                detail = f"{type(exc).__name__}: {exc}"
+            except Exception as exc:  # noqa: BLE001 - warmup must not kill the daemon
+                detail = type(exc).__name__  # unexpected messages may carry sensitive data
+            else:
+                continue
+            print(f"Warmup of {label!r} failed: {detail}", file=sys.stderr, flush=True)
+
     def analyze(self, request: Request) -> Decision:
         if not self._lock.acquire(timeout=self.lock_timeout):
             raise DaemonBusyError("Daemon is busy processing another request")
@@ -139,6 +173,7 @@ def _make_handler(
     request_timeout: float,
     *,
     require_loopback_host: bool,
+    auth_token: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     class _GateRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -175,8 +210,21 @@ def _make_handler(
                 return False
             return True
 
+        def _check_auth(self) -> bool:
+            if auth_token is None:
+                return True
+            given = (self.headers.get("Authorization") or "").encode("latin-1", "replace")
+            if hmac.compare_digest(given, f"Bearer {auth_token}".encode("ascii")):
+                return True
+            # Drain a bounded body so closing the socket does not reset the client's read.
+            length = self.headers.get("Content-Length") or ""
+            if length.isascii() and length.isdigit() and int(length) <= service.max_body_bytes:
+                self.rfile.read(int(length))
+            self._send_json(401, {"error": "unauthorized"})
+            return False
+
         def do_GET(self) -> None:
-            if not self._check_host():
+            if not self._check_host() or not self._check_auth():
                 return
             if self.path == "/health":
                 self._send_json(200, service.health())
@@ -184,7 +232,7 @@ def _make_handler(
             self._send_json(404, {"error": "not_found"})
 
         def do_POST(self) -> None:
-            if not self._check_host():
+            if not self._check_host() or not self._check_auth():
                 return
             if self.path != "/preflight":
                 self._send_json(404, {"error": "not_found"})
@@ -229,6 +277,8 @@ def _make_handler(
 
 
 class LocalDaemonServer(Protocol):
+    service: GateService
+
     @property
     def endpoint(self) -> str: ...
 
@@ -250,8 +300,12 @@ class GateHTTPServer(ThreadingHTTPServer):
         port: int,
         *,
         request_timeout: float,
+        auth_token: str | None = None,
     ) -> None:
-        handler = _make_handler(service, request_timeout, require_loopback_host=True)
+        self.service = service
+        handler = _make_handler(
+            service, request_timeout, require_loopback_host=True, auth_token=auth_token
+        )
         super().__init__((host, port), handler)
 
     @property
@@ -284,6 +338,7 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
         *,
         request_timeout: float,
     ) -> None:
+        self.service = service
         self.socket_path = Path(socket_path)
         self._socket_inode: int | None = None
         self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -335,16 +390,21 @@ def create_server(
     socket_path: Path | None = None,
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT,
+    auth_token: str | None = None,
 ) -> LocalDaemonServer:
     """Create a loopback TCP or Unix-socket server backed by a loaded BuiltGate."""
     timeout = _validate_positive_timeout("request_timeout", request_timeout)
     service = GateService(built, lock_timeout=lock_timeout)
+    if auth_token is not None:
+        _validate_auth_token(auth_token)
+        if socket_path is not None:
+            raise ValueError("auth_token applies to TCP only; Unix sockets use permissions")
     if socket_path is not None:
         return GateUnixServer(service, socket_path, request_timeout=timeout)
     safe_host = validate_loopback_host(host)
     if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
         raise ValueError("port must be an integer between 0 and 65535")
-    return GateHTTPServer(service, safe_host, port, request_timeout=timeout)
+    return GateHTTPServer(service, safe_host, port, request_timeout=timeout, auth_token=auth_token)
 
 
 def serve_until_signal(
@@ -397,6 +457,7 @@ class _TcpTarget:
     port: int
     base_path: str
     timeout: float
+    auth_token: str | None = field(default=None, repr=False)
 
     def open_connection(self) -> http.client.HTTPConnection:
         return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
@@ -416,17 +477,21 @@ DaemonTarget = _TcpTarget | _UnixTarget
 
 
 def _parse_daemon_target(
-    *, url: str | None, socket_path: Path | None, timeout: float
+    *, url: str | None, socket_path: Path | None, timeout: float, auth_token: str | None
 ) -> DaemonTarget:
     valid_timeout = _validate_positive_timeout("timeout", timeout)
     if socket_path is not None:
         if url is not None:
             raise ValueError("Provide either url or socket_path, not both")
+        if auth_token is not None:
+            raise ValueError("auth_token applies to TCP only; Unix sockets use permissions")
         return _UnixTarget(socket_path=Path(socket_path), timeout=valid_timeout)
     if url is None:
         raise ValueError("Provide either url or socket_path")
     host, port, base_path = validate_loopback_url(url)
-    return _TcpTarget(host=host, port=port, base_path=base_path, timeout=valid_timeout)
+    if auth_token is not None:
+        _validate_auth_token(auth_token)
+    return _TcpTarget(host, port, base_path, valid_timeout, auth_token)
 
 
 def _http_json_request(
@@ -439,6 +504,8 @@ def _http_json_request(
     conn = target.open_connection()
     try:
         headers: dict[str, str] = {"Accept": "application/json"}
+        if isinstance(target, _TcpTarget) and target.auth_token is not None:
+            headers["Authorization"] = f"Bearer {target.auth_token}"
         encoded_body: bytes | None = None
         if body is not None:
             encoded_body = _dumps_strict_json(body)
@@ -464,9 +531,12 @@ def check_health(
     url: str | None = None,
     socket_path: Path | None = None,
     timeout: float = DEFAULT_CLIENT_TIMEOUT,
+    auth_token: str | None = None,
 ) -> dict[str, Any]:
     """Query GET /health on a running local daemon."""
-    target = _parse_daemon_target(url=url, socket_path=socket_path, timeout=timeout)
+    target = _parse_daemon_target(
+        url=url, socket_path=socket_path, timeout=timeout, auth_token=auth_token
+    )
     status, payload = _http_json_request(target, "GET", "/health")
     if status != 200 or not isinstance(payload, dict):
         raise RuntimeError(f"Daemon health check failed (status {status}): {payload}")
@@ -483,9 +553,12 @@ def preflight_via_daemon(
     url: str | None = None,
     socket_path: Path | None = None,
     timeout: float = DEFAULT_CLIENT_TIMEOUT,
+    auth_token: str | None = None,
 ) -> Decision:
     """Send a preflight request to the local daemon; never block on daemon failure."""
-    target = _parse_daemon_target(url=url, socket_path=socket_path, timeout=timeout)
+    target = _parse_daemon_target(
+        url=url, socket_path=socket_path, timeout=timeout, auth_token=auth_token
+    )
     resolved_request = (
         replace(request, workspace=request.workspace.resolve())
         if request.workspace is not None and not request.workspace.is_absolute()
