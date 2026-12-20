@@ -518,6 +518,9 @@ def _http_json_request(
 ) -> tuple[int, Any]:
     try:
         return _exchange_json(target, method, endpoint, body)
+    except TypeError as exc:
+        # http.client on Python < 3.13 can raise this while parsing the peer's headers.
+        raise ValueError(f"Daemon sent a malformed response ({type(exc).__name__})") from None
     except (http.client.HTTPException, ValueError) as exc:
         if target.auth_token is None:
             raise

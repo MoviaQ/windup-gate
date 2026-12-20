@@ -914,6 +914,18 @@ def test_client_never_repeats_peer_text_when_a_token_is_set(make_reply, token):
             assert _squashed(token) not in _squashed(str(exc))
 
 
+@pytest.mark.parametrize("token", [None, _TOKEN])
+def test_a_header_that_crashes_the_stdlib_parser_is_a_fallback(token):
+    """Python 3.11 and 3.12 raise TypeError on mixed RFC 2231 continuations."""
+    reply = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x; boundary*=a; boundary*0=b\r\n"
+        b"Content-Length: 2\r\nConnection: close\r\n\r\n{}"
+    )
+    with _peer(reply) as url:
+        decision = preflight_via_daemon(Request("hi"), url=url, auth_token=token)
+    assert decision.reason == "daemon_protocol_error"
+
+
 def test_a_token_that_occurs_in_a_healthy_answer_is_accepted():
     built = BuiltGate(gate=Gate(_StubRouter()))
     token = "assist"  # noqa: S105 - test fixture
