@@ -13,7 +13,7 @@ from typing import Any
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.specialists.base import LocalSpecialist
-from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings
+from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings, read_catalog
 
 DEFAULT_ROUTER_MODEL = Path("models/intent.joblib")
 
@@ -44,8 +44,13 @@ class LanguageSettings:
     # Optional so a disabled entry may omit it; building an enabled one requires it.
     model: Path | None = None
 
-    def required_files(self) -> tuple[tuple[str, Path], ...]:
-        return () if self.model is None else (("Weights", self.model),)
+    def check_files(self) -> tuple[tuple[bool, str], ...]:
+        """Check that the weights exist; loading them is left to the first request."""
+        if self.model is None:
+            return ()
+        if self.model.is_file():
+            return ((True, f"Weights found: {self.model}"),)
+        return ((False, f"Weights not found: {self.model}"),)
 
 
 @dataclass(frozen=True)
@@ -53,8 +58,15 @@ class ToolHintsSettings:
     catalog: Path
     selector: SelectorSettings = DEFAULT_SELECTOR_SETTINGS
 
-    def required_files(self) -> tuple[tuple[str, Path], ...]:
-        return (("Tool catalog", self.catalog),)
+    def check_files(self) -> tuple[tuple[bool, str], ...]:
+        """Check that the catalog exists and parses, as the specialist will read it."""
+        if not self.catalog.is_file():
+            return ((False, f"Tool catalog not found: {self.catalog}"),)
+        try:
+            tools = read_catalog(self.catalog).tools
+        except ValueError as exc:
+            return ((False, f"Tool catalog invalid: {self.catalog}: {exc}"),)
+        return ((True, f"Tool catalog valid: {self.catalog} ({len(tools)} tools)"),)
 
 
 SpecialistSettings = LanguageSettings | ToolHintsSettings
@@ -64,8 +76,8 @@ SpecialistSettings = LanguageSettings | ToolHintsSettings
 class SpecialistConfig:
     label: str
     kind: str
+    settings: SpecialistSettings
     enabled: bool = True
-    settings: SpecialistSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -79,7 +91,7 @@ class SpecialistKind:
     """One specialist kind: its own TOML keys, how to parse them and how to build it."""
 
     keys: frozenset[str]
-    parse: Callable[[str, Mapping[str, Any], Path], SpecialistSettings | None]
+    parse: Callable[[str, Mapping[str, Any], Path], SpecialistSettings]
     build: Callable[[SpecialistConfig], LocalSpecialist]
 
 
