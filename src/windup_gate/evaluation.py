@@ -4,6 +4,7 @@ import bisect
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,13 @@ from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.types import DEFAULT_FALLBACK_LABEL, Prediction
 
 CALIBRATION_BINS = 10
+
+_RANK_BY_ACCURACY: Callable[[dict[str, Any]], tuple[float, float, float, float]] = itemgetter(
+    "accepted_accuracy", "coverage", "min_score", "min_margin"
+)
+_RANK_BY_COVERAGE: Callable[[dict[str, Any]], tuple[float, float, float, float]] = itemgetter(
+    "coverage", "accepted_accuracy", "min_score", "min_margin"
+)
 
 
 def _macro_f1(truth: Sequence[str], guesses: Sequence[str], labels: Sequence[str]) -> float:
@@ -45,17 +53,6 @@ def _classification_report_dict(
     if not isinstance(report, dict):
         raise TypeError("Expected classification_report(output_dict=True) to return a dict")
     return report
-
-
-def _point_rank(
-    point: dict[str, Any], *, prioritize_coverage: bool = False
-) -> tuple[float, float, float, float]:
-    primary, secondary = (
-        (point["coverage"], point["accepted_accuracy"])
-        if prioritize_coverage
-        else (point["accepted_accuracy"], point["coverage"])
-    )
-    return (primary, secondary, point["min_score"], point["min_margin"])
 
 
 def _require_train_fingerprint(
@@ -435,30 +432,19 @@ def select_policy_thresholds(
                     }
                 )
 
-    meeting_accuracy = [
-        point
-        for point in points
-        if point["accepted_accuracy"] is not None and point["accepted_accuracy"] >= target_accuracy
-    ]
+    meeting_accuracy = [point for point in points if point["accepted_accuracy"] >= target_accuracy]
     if meeting_accuracy:
-        selected = max(
-            meeting_accuracy,
-            key=lambda point: _point_rank(point, prioritize_coverage=True),
-        )
+        selected = max(meeting_accuracy, key=_RANK_BY_COVERAGE)
         selection_kind = "max_coverage_at_target_accuracy"
     else:
-        selected = max(points, key=_point_rank)
+        selected = max(points, key=_RANK_BY_ACCURACY)
         selection_kind = "best_available_accuracy"
     meeting_coverage = [point for point in points if point["coverage"] >= target_coverage]
-    coverage_selected = max(meeting_coverage, key=_point_rank) if meeting_coverage else None
+    coverage_selected = max(meeting_coverage, key=_RANK_BY_ACCURACY) if meeting_coverage else None
     frontier: list[dict[str, Any]] = []
     best_accuracy = -1.0
-    for point in sorted(
-        points,
-        key=lambda point: _point_rank(point, prioritize_coverage=True),
-        reverse=True,
-    ):
-        if point["accepted_accuracy"] is not None and point["accepted_accuracy"] > best_accuracy:
+    for point in sorted(points, key=_RANK_BY_COVERAGE, reverse=True):
+        if point["accepted_accuracy"] > best_accuracy:
             frontier.append(point)
             best_accuracy = point["accepted_accuracy"]
     curve = list(reversed(frontier))
