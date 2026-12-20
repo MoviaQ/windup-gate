@@ -97,7 +97,7 @@ def rule_metrics(rows: list[Any]) -> dict[str, Any]:
                 guesses,
                 labels=list(LEGACY_V1_LABELS),
                 average="macro",
-                zero_division=0,
+                zero_division=0,  # pyright: ignore[reportArgumentType]
             )
         ),
         "non_other_count": len(non_other),
@@ -183,12 +183,13 @@ def main() -> int:
     rule_prediction_ms = timed_rules(validation_rows, args.repeats)
     rules = rule_metrics(validation_rows)
 
+    embedding_dimension = encoder.get_embedding_dimension()
     report = {
         "scope": "intent classification on validation; not task completion",
         "encoder": {
             "model": args.encoder,
             "license": "apache-2.0",
-            "dimension": int(encoder.get_embedding_dimension()),
+            "dimension": int(embedding_dimension) if embedding_dimension is not None else None,
             "local_files_only": True,
             "disk_bytes": encoder_bytes,
             "load_ms": encoder_load_ms,

@@ -145,7 +145,7 @@ def evaluate(
     active_keyword = keyword_classifier
     if (
         active_keyword is None
-        and set(labels) == KEYWORD_RULES_LABELS
+        and frozenset(labels) == KEYWORD_RULES_LABELS
         and fallback_label == DEFAULT_FALLBACK_LABEL
     ):
         active_keyword = classify
@@ -532,7 +532,7 @@ def compare_calibration(
         "uncalibrated": IntentClassifier.load(uncalibrated_model),
         "calibrated": IntentClassifier.load(calibrated_model),
     }
-    if any(set(model.labels) != label_set for model in models.values()):
+    if any(frozenset(model.labels) != label_set for model in models.values()):
         raise ValueError("Both variants must match this directory's taxonomy")
     if models["uncalibrated"].metadata.get("score_kind") != "uncalibrated_probability":
         raise ValueError("The uncalibrated variant must use an uncalibrated model")

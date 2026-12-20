@@ -148,9 +148,11 @@ def _find_matches(text: str, rule: KeywordRule) -> list[RuleMatch]:
     matches: list[RuleMatch] = []
     for match in rule.pattern.finditer(text):
         # "na język angielski" names a translation target, not detection.
-        if rule.rule_id == "detect_language.language_noun":
-            if previous_token(text, match.start()) == "na":
-                continue
+        if (
+            rule.rule_id == "detect_language.language_noun"
+            and previous_token(text, match.start()) == "na"
+        ):
+            continue
         matches.append(
             RuleMatch(
                 rule_id=rule.rule_id,
