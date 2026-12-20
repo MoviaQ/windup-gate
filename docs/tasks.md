@@ -495,3 +495,324 @@ z `anna-grep` realnie zmniejsza liczbę rund, zużycie tokenów i czas pracy du�
 
 **Odbiór:** powtarzalny skrypt i uczciwy raport pokazujący zarówno zyski, jak i
 przypadki, w których Gate spowolnił lub pogorszył wynik.
+
+---
+
+# Faza v2.1 — zadania niezależne od `anna-grep` (1 zadanie = 1 PR)
+
+Każda karta poniżej jest skrojona jako jeden spójny PR (bez mikrozadań) i nie wymaga
+gotowego `anna-grep`. Kolejność i poziom trudności są zebrane w [KANBAN.md](../KANBAN.md).
+Przed startem sprawdź stan otwartych gałęzi (`main` vs niezlączone gałęzie refaktoru i CI).
+
+## WG-024 — aktualizacja dokumentacji v2, `gate.toml.example` i szablon hooka
+
+**Poziom:** 🟢 Łatwe. **Rozmiar:** 1 PR (wyłącznie dokumentacja i szablony, bez zmian w `src/`).
+
+**Po co:** nowe sesje i użytkownik trafiają dziś w [README.md](../README.md) na nieistniejącą
+ścieżkę modelu (`models/intent-curated-cal.joblib` zamiast faktycznych plików w `models/`),
+część opisów z v1 i brak gotowego szablonu `gate.toml`.
+
+**Zależność:** brak (do zrobienia od razu).
+
+**Pliki:** `README.md`, `gate.toml.example` (nowy), `examples/windup-gate-preflight.sh`
+(nowy, albo wskazana lokalizacja uzgodniona z `docs/integration-hooks.md`),
+`docs/integration-hooks.md`, `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Popraw `README.md`:
+   - uzgodnij przykładowe ścieżki modeli z realnymi plikami (`models/intent-calibrated.joblib`,
+     `models/intent-curated.joblib`, `models/intent.joblib`) i opisem flag `train --calibrated`,
+   - uaktualnij opis `score` (surowe vs skalibrowane prawdopodobieństwo zależnie od artefaktu),
+   - zaktualizuj sekcję „Układ” o moduły v2 (`config.py`, `server.py`, `telemetry.py`, `text.py`,
+     `baselines.py`, `tools.py`, `specialists/base.py`, `specialists/embeddings.py`) oraz listę
+     komend CLI (`train`, `preflight`, `serve`, `export-logs`, `analyze`, `evaluate`).
+2. Dodaj komentowany `gate.toml.example` gotowy do skopiowania jako lokalny `gate.toml`
+   (router na `models/intent-calibrated.joblib`, przykładowe progi `solve`/`enrich`, budżet
+   kontekstu, wyłączony przykład `detect_language` oraz zakomentowana sekcja pod przyszły `anna-grep`).
+3. Wydziel szablon skryptu hooka `UserPromptSubmit` z `docs/integration-hooks.md` do pliku
+   wykonywalnego z bezpiecznym domyślnym działaniem fail-open (`-- "$PROMPT"`) i dopisz w
+   dokumentacji jawne wyjaśnienie, że przy trybie daemona telemetria działa po stronie
+   `serve --telemetry-log`, a nie klienta `preflight --socket`.
+4. Sprawdź wszystkie lokalne linki i kotwice w zmienionych plikach Markdown.
+
+**Odbiór:** brak nieistniejących ścieżek modeli i martwych linków w zmienionych plikach,
+`gate.toml.example` przechodzi `load_config()` (test ręczny lub jednorazowe sprawdzenie CLI
+bez nadpisywania plików), `git diff --check` czyste, `src/` bez zmian.
+
+## WG-025 — domknięcie CLI: `compare-calibration` i diagnostyka `windup-gate doctor`
+
+**Poziom:** 🟢 Łatwe. **Rozmiar:** 1 PR.
+
+**Po co:** funkcja `compare_calibration()` istnieje w `evaluation.py`, ale nie ma podkomendy
+CLI (wskazane w planie v2). Brakuje też jednej read-only komendy, która sprawdzi lokalną
+konfigurację, zależności i uprawnienia, zanim użytkownik zacznie podpinać daemona lub hook.
+
+**Zależność:** brak (najlepiej po domknięciu otwartej gałęzi refaktoru `evaluation.py` / CI).
+
+**Pliki:** `src/windup_gate/doctor.py` (nowy), `src/windup_gate/cli.py`,
+`tests/test_doctor.py` (nowy), `tests/test_pipeline.py`, `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Wystaw podkomendę `windup-gate compare-calibration` owijającą istniejące
+   `evaluation.compare_calibration()` (argumenty `--data`, `--uncalibrated-model`,
+   `--calibrated-model`, `--split` domyślnie `validation`, `--output` opcjonalnie do zapisu JSON).
+   Nie uruchamiaj automatycznie `test` i nie zmieniaj logiki metryk.
+2. Dodaj moduł `doctor.py` i podkomendę `windup-gate doctor [--config gate.toml] [--socket PATH]`:
+   - tryb wyłącznie read-only i offline (bez ładowania wag PyTorch ani pobierania z sieci),
+   - sprawdza: wersję Pythona, obecność opcjonalnych pakietów (`torch`, `ftfy`,
+     `sentence_transformers` przez `importlib.util.find_spec`), poprawność `gate.toml`,
+     istnienie pliku modelu routera i skonfigurowanych wag, katalog `data/private/` i jego
+     uprawnienia (jeśli istnieje) oraz ścieżkę gniazda Unix (w tym limit 104 bajtów dla `AF_UNIX`
+     na macOS i uprawnienia katalogu nadrzędnego).
+   - Zwraca czysty JSON z listą sprawdzeń (`name`, `status`: `"ok" | "warn" | "error"`, `detail`)
+     oraz spójnym kodem wyjścia (`0` gdy brak `"error"`, niezerowy przy błędzie konfiguracji).
+3. Zaktualizuj sekcję kontraktu w `docs/opencode-handoff.md`.
+
+**Odbiór:** testy obu podkomend (sukces, brak pliku modelu, zły `gate.toml`, zbyt długa ścieżka
+gniazda Unix, ostrzeżenie o otwartych uprawnieniach katalogu), brak importu `torch`/`sklearn`
+w samym `doctor`, zielone sprawdzenia z `AGENTS.md`.
+
+## WG-026 — specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** `src/windup_gate/tools.py` jest nadal osobną „wyspą” z WG-012, niepodpiętą do
+`Gate` ani `SPECIALIST_FACTORIES` w `config.py`. Jej wpięcie pozwala przetestować cały
+przepływ `enrich` → budżet `Policy` → `context_block` → daemon (`POST /preflight`) jeszcze
+zanim `anna-grep` będzie gotowy.
+
+**Zależność:** WG-017, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/specialists/tool_hints.py` (nowy), `src/windup_gate/config.py`,
+`src/windup_gate/policy.py`, `tests/test_tool_hints.py` (nowy), `tests/test_config.py`,
+`tests/test_server.py`, `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Zaimplementuj `ToolHintsSpecialist` zgodny z `LocalSpecialist` (`mode="enrich"`):
+   - leniwie ładuje katalog JSON (`load_catalog()`) i buduje `ToolSelector`,
+   - zwraca `ContextItem(kind="tool_hint", source="tool_hints", content=..., score=...)`
+     dla dopasowanych narzędzi,
+   - brak trafień zwraca jawną abstynencję (`accepted=False`, `reason="no_matching_tool"`),
+   - błędy pliku katalogu mapuje na `SpecialistRuntimeError` (z kontrolowanym komunikatem).
+2. Rozszerz `config.py` (`_SPECIALIST_KEYS`, `SpecialistConfig`, `SPECIALIST_FACTORIES`)
+   o rodzaj `"tool_hints"` i parametry `catalog` (ścieżka rozwiązywana względnie względem
+   `gate.toml`), `threshold` oraz `max_candidates` z walidacją typów i zakresów.
+   Zachowaj pełną kompatybilność istniejących konfiguracji `windup_language`.
+3. Zweryfikuj liczenie budżetu w `Policy.context_rejection_reason()` — obecnie sumuje tylko
+   `len(item.content)`; zdecyduj jawnie i przetestuj, jak uwzględniać metadane pozycji
+   (`path`, `source`), żeby długie ścieżki nie obchodziły budżetu znaków.
+4. Dodaj test integracyjny pełnej ścieżki `enrich` przez `Gate`, `format_context_block()`
+   oraz lokalny daemon (`POST /preflight` → `route="enrich"`, `completed=False`, `context_block`).
+
+**Odbiór:** `preflight --config ... --include-context-block` zwraca poprawny `context_block`
+dla zapytania pasującego do katalogu i `fallback` przy braku trafienia lub przekroczeniu budżetu;
+zero niejawnych wywołań sieciowych; wszystkie sprawdzenia z `AGENTS.md` zielone.
+
+## WG-027 — warstwa routingu: `KeywordRuleRouter` i `HybridRouter` (`router.py`)
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** `baselines.py` nie jest podpięty do `Gate`, a `[router]` w `config.py` wspiera
+wyłącznie artefakt ML (`IntentClassifier`). Plan v2 przewiduje wymienną warstwę `router.py`
+(reguły / TF-IDF / hybryda), żeby można było uczciwie sprawdzić, kiedy szybkie reguły wystarczają,
+a kiedy potrzebny jest model.
+
+**Zależność:** WG-017, WG-018, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/router.py` (nowy), `src/windup_gate/config.py`,
+`src/windup_gate/policy.py` (tylko jeśli potrzebna jawna obsługa `score_kind="rule_match"`),
+`tests/test_router.py` (nowy), `tests/test_config.py`,
+`reports/hybrid-router-validation.md` i `.json` (nowe), `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Zaimplementuj w `router.py`:
+   - `KeywordRuleRouter` zgodny z protokołem `Router`, owijający `baselines.classify()` z jawnym
+     `score_kind="rule_match"` i `labels` równymi `LEGACY_V1_LABELS` (bez udawania
+     skalibrowanego prawdopodobieństwa — jawnie opisz i przetestuj, jak `Policy` traktuje
+     dopasowanie reguły vs brak dopasowania/konflikt/negację).
+   - `HybridRouter` łączący reguły i router ML (np. jednoznaczne dopasowanie reguły albo
+     delegacja do ML przy braku dopasowania/konflikcie), przy zachowaniu jednego `model_version`
+     opisującego obie składowe i spójnego zbioru etykiet.
+2. Rozszerz sekcję `[router]` w `config.py` o opcjonalny klucz `kind = "tfidf" | "rules" | "hybrid"`
+   (domyślnie `"tfidf"`, wstecznie kompatybilny z istniejącym `[router].model`).
+   Dla `kind = "rules"` plik modelu ML nie jest wymagany i `import windup_gate.config` pozostaje
+   wolny od importu `sklearn`.
+3. Porównaj na `data/curated/` (`validation` wyłącznie, **nie** ruszaj `test`): TF-IDF,
+   same reguły i hybrydę (accuracy, macro-F1, coverage, poprawność przyjętych predykcji,
+   latencja oraz lista konkretnych błędów, gdzie hybryda pomaga lub psuje wynik).
+
+**Odbiór:** testy obu routerów, konfliktów etykiet, walidacji `gate.toml`, zachowania progów
+`Policy` oraz uczciwy raport z ograniczeniami (dane syntetyczne); zielone sprawdzenia z `AGENTS.md`.
+
+## WG-028 — wzmocnienie daemona: token TCP, `--warmup` i test równoległości
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** domyka jawne ograniczenia z WG-020: brak uwierzytelniania dla trybu loopback TCP
+oraz zimny start pierwszego wywołania PyTorch (~1,07 s w daemonie), który może zbliżać się
+do timeoutu hooka `UserPromptSubmit`.
+
+**Zależność:** WG-020 (ukończone).
+
+**Pliki:** `src/windup_gate/server.py`, `src/windup_gate/cli.py`,
+`tests/test_server.py`, `docs/integration-hooks.md`, `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Dodaj opcjonalną obsługę tokena Bearer dla trybu TCP (`127.0.0.1`):
+   - przekazywanie wyłącznie przez nazwę zmiennej środowiskowej (np. `--auth-token-env`),
+     nigdy w treści flagi CLI ani w logach,
+   - porównywanie tokena w stałym czasie (`hmac.compare_digest`),
+   - fail-closed: jeśli ustawiono `--auth-token-env`, a zmienna jest pusta lub nie istnieje,
+     daemon odmawia startu; klient `preflight --url` czyta token z tej samej jawnej flagi,
+   - Unix socket nadal opiera się na uprawnieniach `0600` i kontroli UID klienta.
+2. Dodaj opcjonalną flagę `--warmup` dla `windup-gate serve` (oraz opcjonalnie metodę w
+   `GateService`), która po załadowaniu routera próbuje jednorazowo rozgrzać skonfigurowanych
+   specjalistów bez zawieszania startu serwera i bez wypisywania sekretów na stderr.
+3. Dodaj testy: brak/zły/poprawny token, brak wycieku tokena w komunikatach błędów,
+   zachowanie `/health` i `/preflight`, zachowanie `--warmup` (sukces oraz kontrolowany błąd
+   specjalisty) i prosty test równoległych żądań (weryfikacja locka / `503` pod obciążeniem).
+
+**Odbiór:** wszystkie nowe i istniejące testy daemona zielone, dokumentacja w
+`docs/integration-hooks.md` zaktualizowana, `ruff` / `pyright` / `uv build` OK.
+
+## WG-029 — przegląd `data/curated/` przez człowieka, ewentualny `curated-v2` i zamrożona ocena `test`
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR (wymaga decyzji Macieja w `docs/data-review.md`).
+
+**Po co:** zdejmuje główną blokadę w `KANBAN.md` dla zbioru `curated` — 12 niejednoznacznych
+przypadków z WG-008 nadal czeka na decyzję człowieka, a końcowy `test` nie był jeszcze oceniany
+na zamrożonym kandydacie.
+
+**Zależność:** WG-008, WG-010 (ukończone); **współpraca Macieja** przy decyzjach etykiet.
+
+**Pliki:** `docs/data-review.md`, opcjonalnie nowy `data/curated-v2/` (nie nadpisuj
+`data/curated/`!), nowe wagi w `models/` (pod nową nazwą, np. `models/intent-curated-v2-cal.joblib`),
+`reports/curated-test-evaluation.md` i `.json` (nowe), `docs/dataset-card.md`.
+
+**Wymagania:**
+
+1. Maciej uzupełnia tabelę „Rejestr decyzji” dla 12 pytań w `docs/data-review.md` i zatwierdza
+   status przeglądu.
+2. Jeśli jakiekolwiek etykiety lub grupy ulegają zmianie — przygotuj nową, zamrożoną wersję
+   `data/curated-v2/` (seed, manifest, fingerprinty, `load_splits()` OK) bez modyfikowania
+   `data/curated/`. Jeśli brak zmian — wyraźnie zapisz to w rejestrze decyzji.
+3. Wybierz na `validation` dokładnie **jeden** zamrożony model i progi (np. z `compare-calibration`),
+   a następnie wykonaj **jednorazową** ocenę na odłożonym `test` (`evaluate --split test`).
+4. Zapisz raport `reports/curated-test-evaluation.md` + JSON z fingerprintami, dokładnymi
+   liczbami, macierzą pomyłek, jawnymi błędami i ostrzeżeniem, że zbiór nadal jest syntetyczny.
+
+**Odbiór:** kompletny rejestr decyzji człowieka, brak nadpisanych starych danych i wag,
+powtarzalny raport jednorazowej oceny `test` z pełnymi ograniczeniami.
+
+## WG-030 — specjalista `repo_context` (`repo_map` + `git_context`) i redakcja sekretów w `context_block`
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** daje od razu użytecznego, w pełni lokalnego i deterministycznego specjalistę
+kodowego `mode="enrich"` (wskazane jako P0/P1 w [katalogu specjalistów](research/07-specialist-catalog.md)),
+który działa na dowolnym repozytorium bez czekania na `anna-grep`, oraz zabezpiecza wyjście
+`context_block` przed przypadkowym wstrzyknięciem sekretów do promptu LLM.
+
+**Zależność:** WG-017, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/specialists/repo_context.py` (nowy), `src/windup_gate/config.py`,
+`src/windup_gate/cli.py` (opcjonalna redakcja w `format_context_block()` z reużyciem
+`telemetry.redact_text()`), `tests/test_repo_context.py` (nowy), `tests/test_config.py`,
+`docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Zaimplementuj read-only specjalistę `RepoContextSpecialist` (`mode="enrich"`):
+   - `can_handle()` wymaga istniejącego katalogu `request.workspace`,
+   - zwraca skompresowaną mapę plików repo (`ContextItem(kind="file_path" | "note", ...)`,
+     respektuje `.gitignore` / ignoruje `.git`, `.venv`, `node_modules`, `__pycache__`,
+     `data/private/` oraz wrażliwe nazwy typu `.env*`, `*.pem`, `*.key`),
+   - dla repozytorium Git opcjonalnie dołącza krótki kontekst (`git status --short`, ostatnie
+     commity, lista zmienionych plików) przez `subprocess.run(..., shell=False, timeout=...)`
+     bez modyfikowania repozytorium,
+   - bezpiecznie obsługuje symlinki i ścieżki (`resolve()` i sprawdzenie, że pozostają wewnątrz
+     `workspace`; fail-closed), brak `git` lub przekroczenie timeoutu zwraca kontrolowaną
+     abstynencję/błąd.
+2. Zarejestruj rodzaj `"repo_context"` w `SPECIALIST_FACTORIES` w `config.py` z jawnie
+   walidowanymi limitami (np. `max_depth`, `max_files`, `include_git`, `timeout_sec`).
+3. Reużyj `telemetry.redact_text()` w `format_context_block()` (domyślnie włączona redakcja
+   sekretów, żeby `enrich` nie przesłał przypadkowego klucza API do dużego LLM).
+4. Zbadaj i opisz w dowodzie rozmiar zwracanego kontekstu vs prosta lista wszystkich plików
+   na tymczasowym repozytorium (bez udawania, że to oszczędność tokenów LLM).
+
+**Odbiór:** testy na tymczasowym repo Git (sukces, katalog bez Gita, brak `workspace`,
+symlink uciekający poza `workspace`, odfiltrowanie `.env`/`.git`/`data/private/`, timeout,
+redakcja sekretu w `context_block`, przekroczenie budżetu `Policy`); zielone sprawdzenia z `AGENTS.md`.
+
+## WG-031 — pętla realnych danych `user-real-v1`: audyt redakcji, grupowanie i raport driftu
+
+**Poziom:** 🔴 Trudne. **Rozmiar:** 1 PR (kod + raport po zebraniu prywatnych logów przez Macieja).
+
+**Po co:** kończy zależność od w 100% syntetycznych danych. Telemetria z WG-021 istnieje,
+ale nie ma jeszcze procedury audytu przed etykietowaniem, wykrywania powtórzeń/parafraz do
+`group_id` ani raportu pokazującego, jak obecny model zachowuje się na prawdziwych promptach.
+
+**Zależność:** WG-021 (ukończone) oraz zebranie prawdziwych logów lokalnie w
+`data/private/logs.jsonl` przez Macieja.
+
+**Pliki:** `src/windup_gate/telemetry.py`, `src/windup_gate/cli.py`,
+`tests/test_telemetry.py`, `reports/real-data-drift.md` (wyłącznie liczby zagregowane,
+**zero** prywatnych tekstów!), `docs/dataset-card.md`.
+
+**Wymagania:**
+
+1. Dodaj w `telemetry.py` i CLI funkcję/podkomendę podsumowania prywatnych logów
+   (np. `windup-gate summarize-logs --input data/private/logs.jsonl`), zwracającą wyłącznie
+   zagregowane statystyki bez treści promptów: liczba wpisów, rozkład `route` i `reason`,
+   rozkład przewidywanych etykiet, p50/p95 `specialist_latency_ms`, udział wpisów
+   z `[REDACTED_SECRET]`/`[REDACTED_PATH]`, oraz ostrzeżenia o potencjalnie nieprzechwyconych
+   wzorcach wrażliwych.
+2. Usprawnij `export_samples()` o opcjonalne grupowanie niemal identycznych promptów do
+   wspólnego `group_id` (deterministyczny normalizator/n-gram Jaccard bez nowych zależności),
+   aby późniejszy podział `train`/`validation`/`test` nie miał przecieku podobnych zapytań.
+3. Po ręcznym zaetykietowaniu prywatnej próbki przez Macieja (wyłącznie w `data/private/`)
+   wygeneruj zagregowany raport driftu: jak model z `data/curated/` radzi sobie na realnych
+   promptach (accuracy, macro-F1, coverage, Brier/ECE, udział błędnych wysokich score).
+4. **Bezpieczeństwo danych:** potwierdź testem i `git status`, że żadne surowe logi ani
+   eksporty z `data/private/` nie trafiają do repozytorium ani do raportu w `reports/`.
+
+**Odbiór:** testy audytu logów (brak wycieku tekstu w podsumowaniu), testy grupowania
+parafraz i braku przecieku grup, zagregowany raport (lub jawnie oznaczone „czeka na zebranie
+próbki przez Macieja” w etapie samego kodu, jeśli rozdzielisz etap narzędziowy od raportu).
+
+## WG-032 — tryb serwera MCP (`windup-gate mcp`, stdio, read-only)
+
+**Poziom:** 🔴 Trudne. **Rozmiar:** 1 PR (opcjonalnie po WG-026 i WG-030).
+
+**Po co:** zgodnie z [katalogiem specjalistów](research/07-specialist-catalog.md) pozwala
+wystawić zarejestrowanych lokalnych specjalistów read-only (np. `detect_language`,
+`tool_hints`, `repo_context`, a później `anna_grep`) bezpośrednio narzędziom agentowym
+obsługującym MCP przez `stdio`, bez uruchamiania portu HTTP i bez kopiowania skryptów hooków.
+
+**Zależność:** WG-026, WG-030 (ukończone); uzgodnienie zależności MCP (`pyproject.toml`/`uv.lock`
+lub minimalny protokół JSON-RPC stdio).
+
+**Pliki:** `src/windup_gate/mcp_server.py` (nowy), `src/windup_gate/cli.py`,
+`pyproject.toml` / `uv.lock` (jeśli opcjonalne extra `mcp`), `tests/test_mcp_server.py` (nowy),
+`docs/integration-hooks.md`, `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Wystaw `windup-gate mcp --config gate.toml` komunikujący się wyłącznie przez `stdio`
+   (JSON-RPC na stdin/stdout, logi diagnostyczne wyłącznie na `stderr`, zero sieci).
+2. Eksponuj mały, jawny zestaw narzędzi read-only odpowiadających skonfigurowanym
+   specjalistom + `gate_preflight`, z wymuszeniem budżetu `Policy`, redakcją sekretów w
+   wyniku oraz ścisłą walidacją argumentów wejściowych (brak `shell=True`, brak mutacji).
+3. Zachowaj niezmienniki projektu: `enrich`/`assist`/`fallback` nigdy nie oznaczają
+   `completed=True`; oryginalne żądanie nie jest po cichu obcinane.
+4. Jeśli dodajesz bibliotekę MCP, umieść ją jako opcjonalne extra `[project.optional-dependencies]`,
+   zaktualizuj `uv.lock` i nie psuj lekkiej instalacji bez extra.
+
+**Odbiór:** testy integracyjne rundy `initialize` / `tools/list` / `tools/call` (sukces,
+złe argumenty, nieznane narzędzie, błąd specjalisty, budżet znaków, brak wycieku na stdout),
+udokumentowany przykładowy wpis konfiguracji MCP klienta oraz zielone sprawdzenia z `AGENTS.md`.
