@@ -60,7 +60,7 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
-| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | PR #14. Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Zmiana poza listą z karty: `specialists/base.py` i `language.py` (protokół i `warmup()`). Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. Ograniczenia: warmup z prawdziwymi wagami `model.npz` przeszedł (139 ms), latencja przez daemona niezmierzona. |
+| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | PR #14. Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Zmiana poza listą z karty: `specialists/base.py` i `language.py` (protokół i `warmup()`). Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. Ograniczenia: warmup z prawdziwymi wagami `model.npz` przeszedł (bezpośrednio na specjaliście, 883 ms na zimno), latencja przez daemona niezmierzona; z tokenem komunikaty błędów nie cytują odpowiedzi peera, ale poprawna odpowiedź obcego procesu jest przyjmowana (użyj `--socket` na współdzielonej maszynie). |
 
 ## Gotowe
 

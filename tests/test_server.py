@@ -850,9 +850,6 @@ def test_parallel_requests_are_serialized_by_the_lock(tmp_path):
     assert specialist.peak == 1
 
 
-_QUOTED_TOKEN = 'tok\\en"0123456789'  # noqa: S105 - throwaway test fixture
-
-
 @contextmanager
 def _peer(reply: bytes) -> Iterator[str]:
     """Impostor on the daemon port that answers every connection with ``reply``."""
@@ -871,7 +868,10 @@ def _peer(reply: bytes) -> Iterator[str]:
 
 
 def _http_reply(status: int, payload: Any) -> bytes:
-    body = json.dumps(payload).encode()
+    return _raw_reply(status, json.dumps(payload).encode())
+
+
+def _raw_reply(status: int, body: bytes) -> bytes:
     head = f"HTTP/1.1 {status} X\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
     return head.encode() + body
 
@@ -881,28 +881,58 @@ def _decision_payload(**overrides: Any) -> dict[str, Any]:
     return {**payload, **overrides}
 
 
-@pytest.mark.parametrize("token", [_TOKEN, _QUOTED_TOKEN])
+def _squashed(text: str) -> str:
+    """Undo repr/JSON escaping differences before looking for a leaked token."""
+    return text.replace("\\n", "").replace("\n", "").replace("\\", "")
+
+
 @pytest.mark.parametrize(
-    "make_reply",
+    ("token", "make_reply"),
     [
-        lambda token: _http_reply(401, {"error": f"Bearer {token}"}),
-        lambda token: _http_reply(200, {f"unknown_{token}": 1}),
-        lambda token: _http_reply(200, _decision_payload(route=token)),
-        lambda token: _http_reply(200, _decision_payload(reason=token)),
-        lambda token: f"Bearer {token}\r\n\r\n".encode(),
-        lambda token: f"HTTP/{token} 200 OK\r\n\r\n".encode(),
+        (_TOKEN, lambda t: _http_reply(401, {"error": f"Bearer {t}"})),
+        (_TOKEN, lambda t: _http_reply(200, {f"unknown_{t}": 1})),
+        (_TOKEN, lambda t: _http_reply(200, _decision_payload(route=t))),
+        (_TOKEN, lambda t: f"Bearer {t}\r\n\r\n".encode()),
+        (_TOKEN, lambda t: f"HTTP/{t} 200 OK\r\n\r\n".encode()),
+        ("tok\\n0123456789", lambda t: _http_reply(200, {"tok\n0123456789": 1})),
+        ("tok\\n0123456789", lambda t: _http_reply(500, ["tok\n0123456789"])),
+        ("x']", lambda t: _http_reply(500, [["x"]])),
+        ("9021009021", lambda t: _raw_reply(200, f"{t}e999".encode())),
+        ("9021009021", lambda t: _raw_reply(500, f"{t}e999".encode())),
     ],
-    ids=["401-body", "200-key", "200-bad-value", "200-valid", "status-line", "protocol"],
 )
-def test_client_never_repeats_a_reflected_token(make_reply, token):
+def test_client_never_repeats_peer_text_when_a_token_is_set(make_reply, token):
     with _peer(make_reply(token)) as url:
         decision = preflight_via_daemon(Request("hi"), url=url, auth_token=token)
         assert decision.route == "fallback"
-        assert token not in json.dumps(serialize_decision(decision), ensure_ascii=False)
-        assert token not in (decision.error or "")
-        with pytest.raises((RuntimeError, ValueError, http.client.HTTPException)) as health_error:
-            check_health(url=url, auth_token=token)
-        assert token not in str(health_error.value)
+        assert _squashed(token) not in _squashed(decision.error or "")
+        try:
+            check_health(url=url, auth_token=token)  # a 200 object is returned, not reported
+        except (RuntimeError, ValueError, http.client.HTTPException) as exc:
+            assert _squashed(token) not in _squashed(str(exc))
+
+
+def test_a_token_that_occurs_in_a_healthy_answer_is_accepted():
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    token = "assist"  # noqa: S105 - test fixture
+    with _running_server(built, auth_token=token) as server:
+        decision = preflight_via_daemon(Request("hi"), url=server.endpoint, auth_token=token)
+    assert decision.route == "assist"
+
+
+def test_a_huge_number_from_the_peer_is_a_fallback_not_a_crash():
+    prediction = {
+        "label": "a",
+        "score": 10**400,
+        "margin": 0,
+        "model_version": "v",
+        "scores": {},
+        "has_features": True,
+        "score_kind": "p",
+    }
+    with _peer(_http_reply(200, _decision_payload(prediction=prediction))) as url:
+        decision = preflight_via_daemon(Request("hi"), url=url)
+    assert decision.reason == "daemon_protocol_error"
 
 
 @pytest.mark.parametrize(("token", "expected"), [(None, 400), (_TOKEN, 401)])

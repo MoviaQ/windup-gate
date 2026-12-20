@@ -41,7 +41,6 @@ DEFAULT_CLIENT_TIMEOUT = 2.0
 DEFAULT_REQUEST_TIMEOUT = 10.0
 DEFAULT_LOCK_TIMEOUT = 5.0
 MAX_CLIENT_RESPONSE_BYTES = 512 * 1024
-_REFLECTION_ERROR = "Daemon response repeats the auth token"
 
 
 def _reject_json_constant(token: str) -> Any:
@@ -505,6 +504,11 @@ def _parse_daemon_target(
     return _TcpTarget(host, port, base_path, valid_timeout, auth_token)
 
 
+def _with_peer_text(message: str, token: str | None, peer_text: object) -> str:
+    """Append what the peer sent, unless it could have echoed the Authorization header."""
+    return message if token is not None else f"{message}: {peer_text}"
+
+
 def _http_json_request(
     target: DaemonTarget,
     method: str,
@@ -512,18 +516,16 @@ def _http_json_request(
     *,
     body: dict[str, Any] | None = None,
 ) -> tuple[int, Any]:
-    """Exchange JSON with the daemon; nothing returned or raised repeats the token."""
-    token = target.auth_token
     try:
-        status, parsed = _exchange_json(target, method, endpoint, body)
-    except http.client.HTTPException as exc:
-        # The message quotes the peer's status line, which may echo the header.
-        if token is not None and token in str(exc):
-            raise http.client.HTTPException(_REFLECTION_ERROR) from None
-        raise
-    if token is not None and json.dumps(token)[1:-1] in json.dumps(parsed, ensure_ascii=False):
-        raise ValueError(_REFLECTION_ERROR)
-    return status, parsed
+        return _exchange_json(target, method, endpoint, body)
+    except (http.client.HTTPException, ValueError) as exc:
+        if target.auth_token is None:
+            raise
+        # These messages quote the peer, so only the exception type is kept.
+        kind = (
+            http.client.HTTPException if isinstance(exc, http.client.HTTPException) else ValueError
+        )
+        raise kind(f"Daemon sent a malformed response ({type(exc).__name__})") from None
 
 
 def _exchange_json(
@@ -567,7 +569,8 @@ def check_health(
     )
     status, payload = _http_json_request(target, "GET", "/health")
     if status != 200 or not isinstance(payload, dict):
-        raise RuntimeError(f"Daemon health check failed (status {status}): {payload}")
+        message = f"Daemon health check failed (status {status})"
+        raise RuntimeError(_with_peer_text(message, auth_token, payload))
     return payload
 
 
@@ -607,12 +610,10 @@ def preflight_via_daemon(
 
     if status != 200:
         detail = payload.get("error") if isinstance(payload, dict) else str(payload)
-        return _daemon_fallback(
-            resolved_request, "daemon_protocol_error", f"Daemon returned HTTP {status}: {detail}"
-        )
+        message = _with_peer_text(f"Daemon returned HTTP {status}", auth_token, detail)
+        return _daemon_fallback(resolved_request, "daemon_protocol_error", message)
     try:
         return deserialize_decision(payload, resolved_request)
     except ValueError as exc:
-        return _daemon_fallback(
-            resolved_request, "daemon_protocol_error", f"Invalid daemon response: {exc}"
-        )
+        message = _with_peer_text("Invalid daemon response", auth_token, exc)
+        return _daemon_fallback(resolved_request, "daemon_protocol_error", message)
