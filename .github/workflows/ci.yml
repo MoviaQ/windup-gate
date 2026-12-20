@@ -38,10 +38,10 @@ jobs:
           "$(go env GOPATH)/bin/actionlint" .github/workflows/ci.yml
 
       - name: Check formatting (ruff format)
-        run: uv run --no-sync ruff format --check src tests benchmarks data/curated/build.py
+        run: uv run --no-sync ruff format --check .
 
       - name: Lint with strict rules (ruff check)
-        run: uv run --no-sync ruff check src tests benchmarks data/curated/build.py
+        run: uv run --no-sync ruff check .
 
       - name: Type check (pyright standard + strict rules)
         run: uv run --no-sync pyright
@@ -49,7 +49,7 @@ jobs:
       - name: Audit locked dependencies for known CVEs (pip-audit)
         run: |
           uv export --locked --no-emit-project --group dev --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
 
       - name: Guard against committed weights or private logs
         run: |
@@ -60,65 +60,8 @@ jobs:
             exit 1
           fi
 
-      - name: Verify dataset splits and frozen curated manifest
-        run: |
-          uv run --no-sync python -c '
-          import hashlib, json
-          from pathlib import Path
-          from windup_gate.data import fingerprint, load_splits
-
-          for name in ("data/demo", "data/curated"):
-              splits = load_splits(Path(name))
-              counts = {split: len(rows) for split, rows in splits.items()}
-              print(f"{name}: {counts}")
-
-          curated = Path("data/curated")
-          manifest = json.loads((curated / "manifest.json").read_text(encoding="utf-8"))
-          splits = load_splits(curated)
-          for split in ("train", "validation", "test"):
-              raw = (curated / f"{split}.jsonl").read_bytes()
-              sha = hashlib.sha256(raw).hexdigest()
-              fp = fingerprint(splits[split])
-              assert sha == manifest["file_sha256"][split], f"SHA-256 mismatch for {split}"
-              assert fp == manifest["fingerprints"][split], f"Fingerprint mismatch for {split}"
-          print("data/curated manifest checksums and fingerprints OK")
-          '
-
-      - name: Verify curated dataset builds reproducibly
-        run: |
-          out="$RUNNER_TEMP/curated-repro"
-          uv run --no-sync python data/curated/build.py --output "$out"
-          for file in train.jsonl validation.jsonl test.jsonl manifest.json; do
-            diff -u "data/curated/$file" "$out/$file"
-          done
-
-      - name: Regression gate on curated validation split (never touches test)
-        run: |
-          uv run --no-sync python -c '
-          import tempfile
-          from pathlib import Path
-          from windup_gate.evaluation import evaluate
-          from windup_gate.training import train_calibrated
-
-          with tempfile.TemporaryDirectory() as directory:
-              model = Path(directory) / "curated-cal.joblib"
-              train_calibrated(Path("data/curated"), model, seed=42, folds=5)
-              report = evaluate(Path("data/curated"), model, split="validation")
-
-          macro_f1 = report["macro_f1"]
-          coverage = report["coverage"]
-          accepted_accuracy = report["accepted_accuracy"]
-          print(
-              f"curated validation: macro_f1={macro_f1:.4f}, "
-              f"coverage={coverage:.4f}, accepted_accuracy={accepted_accuracy}"
-          )
-          assert report["split"] == "validation"
-          assert macro_f1 >= 0.78, f"macro_f1 regressed below 0.78: {macro_f1:.4f}"
-          assert coverage >= 0.55, f"coverage regressed below 0.55: {coverage:.4f}"
-          assert (
-              accepted_accuracy is not None and accepted_accuracy >= 0.85
-          ), f"accepted_accuracy regressed below 0.85: {accepted_accuracy}"
-          '
+      - name: Verify datasets, frozen manifest, and validation regression gate
+        run: uv run --no-sync python scripts/ci_checks.py all
 
   test:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})

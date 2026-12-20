@@ -11,6 +11,7 @@ loaded. The embedding model is optional and must be prepared before the run.
 """
 
 import argparse
+import importlib
 import json
 import os
 import platform
@@ -130,14 +131,14 @@ def main() -> int:
         parser.error("--repeats must be at least 1")
 
     try:
-        import sentence_transformers
-        from sentence_transformers import SentenceTransformer
+        sentence_transformers = importlib.import_module("sentence_transformers")
+        sentence_transformer_cls = sentence_transformers.SentenceTransformer
     except ImportError:
         print("error: install the embeddings extra: uv sync --locked --extra embeddings")
         return 2
     try:
-        import torch
-        import transformers
+        torch = importlib.import_module("torch")
+        transformers = importlib.import_module("transformers")
     except ImportError:
         torch = None
         transformers = None
@@ -149,7 +150,7 @@ def main() -> int:
     labels = [row.label for row in train_rows]
 
     encoder_start = time.perf_counter()
-    encoder = SentenceTransformer(args.encoder, local_files_only=True)
+    encoder = sentence_transformer_cls(args.encoder, local_files_only=True)
     encoder_load_ms = (time.perf_counter() - encoder_start) * 1000
     encoder_bytes = encoder_size(encoder)
 

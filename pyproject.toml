@@ -30,6 +30,7 @@ pythonpath = ["src"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+extend-exclude = ["docs/research", "plans"]
 
 [tool.ruff.lint]
 select = [
@@ -57,7 +58,7 @@ select = [
 "tests/**/*.py" = ["S101", "S603"]
 
 [tool.pyright]
-include = ["src", "tests", "benchmarks", "data/curated/build.py"]
+include = ["src", "tests", "benchmarks", "scripts", "data/curated/build.py"]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
