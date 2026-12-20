@@ -35,7 +35,7 @@ jobs:
       - name: Validate GitHub Actions workflow (actionlint)
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          actionlint .github/workflows/ci.yml
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/ci.yml
 
       - name: Check formatting (ruff format)
         run: uv run --no-sync ruff format --check src tests benchmarks data/curated/build.py
