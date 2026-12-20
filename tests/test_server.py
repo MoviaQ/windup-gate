@@ -692,7 +692,7 @@ def test_client_sends_token_and_fails_open_without_it():
 
 
 @pytest.mark.parametrize("bad", ["", "with space", "line\nbreak", "zażółć"])
-def test_invalid_tokens_are_rejected_without_echo(bad, tmp_path):
+def test_invalid_tokens_are_rejected_without_echo(bad):
     built = BuiltGate(gate=Gate(_StubRouter()))
     with pytest.raises(ValueError, match="auth token") as server_error:
         create_server(built, port=0, auth_token=bad)
