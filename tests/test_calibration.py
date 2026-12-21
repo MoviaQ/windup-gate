@@ -186,6 +186,17 @@ def test_threshold_selection_rejects_out_of_range_scores():
         select_policy_thresholds([prediction("translate", 1.2, 0.5)], ["translate"])
 
 
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf"), True])
+@pytest.mark.parametrize("field", ["score", "margin"])
+def test_threshold_selection_rejects_nonfinite_or_bool_values(field, bad_value):
+    if field == "score":
+        predictions = [prediction("translate", bad_value, 0.5)]
+    else:
+        predictions = [prediction("translate", 0.9, bad_value)]
+    with pytest.raises(ValueError, match=f"prediction.{field}"):
+        select_policy_thresholds(predictions, ["translate"])
+
+
 def test_threshold_selection_matches_brute_force_reference():
     rng = random.Random(20261214)  # noqa: S311 - deterministic property test seed
     labels = ("translate", "summarize", "other")
@@ -341,6 +352,36 @@ def test_calibration_summary_scores_perfect_predictions():
     ]
     with pytest.raises(ValueError, match="sum to 1"):
         calibration_summary(broken, ["translate"])
+
+
+def test_calibration_summary_rejects_label_outside_taxonomy_or_not_argmax():
+    scores = {"a": 0.9, "b": 0.1}
+    with pytest.raises(ValueError, match="label"):
+        calibration_summary(
+            [
+                Prediction(
+                    label="invented",
+                    score=0.9,
+                    margin=0.8,
+                    model_version="test",
+                    scores=scores,
+                )
+            ],
+            ["a"],
+        )
+    with pytest.raises(ValueError, match="highest-scoring"):
+        calibration_summary(
+            [
+                Prediction(
+                    label="b",
+                    score=0.9,
+                    margin=0.8,
+                    model_version="test",
+                    scores=scores,
+                )
+            ],
+            ["a"],
+        )
 
 
 def test_calibrated_artifact_requires_calibrated_score_kind(tmp_path):

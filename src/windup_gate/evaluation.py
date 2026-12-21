@@ -247,10 +247,22 @@ def calibration_summary(
         if set(prediction.scores) != label_set:
             raise ValueError("Every prediction must contain all taxonomy scores")
         row = [prediction.scores[label] for label in ordered_labels]
-        if any(not math.isfinite(value) or value < 0 for value in row):
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+            for value in row
+        ):
             raise ValueError("Scores must be finite and nonnegative")
         if abs(sum(row) - 1.0) > 1e-6:
             raise ValueError("Scores must sum to 1")
+        if prediction.label not in label_set:
+            raise ValueError("prediction.label is outside the evaluation taxonomy")
+        if prediction.scores[prediction.label] != max(row):
+            raise ValueError(
+                "prediction.label must match the highest-scoring label in prediction.scores"
+            )
     probabilities = [
         [prediction.scores[label] for label in ordered_labels] for prediction in predictions
     ]
@@ -331,6 +343,16 @@ def _threshold_grid(values: Sequence[float], max_grid: int) -> list[float]:
     return [unique[index] for index in sorted(indices)]
 
 
+def _require_probability(name: str, value: Any) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not 0.0 <= value <= 1.0
+    ):
+        raise ValueError(f"{name} must be a finite number between 0 and 1")
+
+
 def select_policy_thresholds(
     predictions: list[Prediction],
     truth: list[str],
@@ -365,10 +387,8 @@ def select_policy_thresholds(
         allowed_labels=allowed_labels,
     )
     for prediction in predictions:
-        if math.isfinite(prediction.score) and not 0.0 <= prediction.score <= 1.0:
-            raise ValueError("prediction.score must be between 0 and 1")
-        if math.isfinite(prediction.margin) and not 0.0 <= prediction.margin <= 1.0:
-            raise ValueError("prediction.margin must be between 0 and 1")
+        _require_probability("prediction.score", prediction.score)
+        _require_probability("prediction.margin", prediction.margin)
 
     eligible = [
         (prediction.score, prediction.margin, prediction.label == expected)
