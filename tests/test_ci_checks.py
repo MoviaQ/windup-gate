@@ -68,7 +68,7 @@ def test_check_regression_thresholds_rejects_test_split_and_regressions():
 
 @pytest.mark.parametrize(
     "value",
-    [float("nan"), float("inf"), float("-inf"), True, None, "0.9"],
+    [float("nan"), float("inf"), float("-inf"), True, None, "0.9", 10**400],
 )
 @pytest.mark.parametrize("field", ["macro_f1", "coverage", "accepted_accuracy"])
 def test_check_regression_thresholds_rejects_nonfinite_or_non_numeric_metrics(field, value):

@@ -86,9 +86,15 @@ def verify_datasets(root: Path = REPO_ROOT) -> dict[str, dict[str, int]]:
 
 
 def _finite_metric(name: str, value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name}={value!r} must be a finite number")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name}={value!r} must be a finite number") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{name}={value!r} must be a finite number")
+    return number
 
 
 def check_regression_thresholds(

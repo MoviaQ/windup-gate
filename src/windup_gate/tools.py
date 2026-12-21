@@ -53,14 +53,15 @@ DEFAULT_MAX_CANDIDATES = 3
 
 
 def _require_positive_finite(name: str, value: Any) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a finite number greater than 0")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be a finite number greater than 0") from exc
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{name} must be a finite number greater than 0")
+    return number
 
 
 def _require_positive_int(name: str, value: Any) -> int:
@@ -71,7 +72,7 @@ def _require_positive_int(name: str, value: Any) -> int:
 
 @dataclass(frozen=True)
 class SelectorSettings:
-    """Validated ``ToolSelector`` parameters: the single place their rules live."""
+    """Validated parameters shared by direct callers and ``ToolSelector``."""
 
     threshold: float = DEFAULT_THRESHOLD
     max_candidates: int = DEFAULT_MAX_CANDIDATES

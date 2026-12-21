@@ -189,6 +189,7 @@ def test_invalid_catalog_is_rejected(tmp_path):
         ({"threshold": float("inf")}, "threshold"),
         ({"threshold": True}, "threshold"),
         ({"threshold": "1"}, "threshold"),
+        ({"threshold": 10**400}, "threshold"),
         ({"max_candidates": 0}, "max_candidates"),
         ({"max_candidates": True}, "max_candidates"),
         ({"max_candidates": 1.5}, "max_candidates"),
