@@ -6,40 +6,49 @@
 
 set -uo pipefail
 
-PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-${PWD:-}}"
 GATE_BIN="${WINDUP_GATE_BIN:-$PROJECT_DIR/.venv/bin/windup-gate}"
-SOCK_PATH="${WINDUP_GATE_SOCKET:-${XDG_RUNTIME_DIR:-$HOME/.cache/windup-gate}/gate.sock}"
 
 [ -x "$GATE_BIN" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
+if [ -n "${WINDUP_GATE_SOCKET:-}" ]; then
+  SOCK_PATH="$WINDUP_GATE_SOCKET"
+elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  SOCK_PATH="$XDG_RUNTIME_DIR/gate.sock"
+elif [ -n "${HOME:-}" ]; then
+  SOCK_PATH="$HOME/.cache/windup-gate/gate.sock"
+else
+  exit 0
+fi
+
 PAYLOAD="$(cat 2>/dev/null || true)"
 [ -n "$PAYLOAD" ] || exit 0
 
-PROMPT="$(
+# Append a sentinel so command substitution keeps trailing newlines. Invalid
+# JSON, non-string fields or NUL-containing values fail the helper -> exit 0.
+json_field() {
   printf '%s' "$PAYLOAD" | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
-    prompt = data.get("prompt", "") if isinstance(data, dict) else ""
-    if isinstance(prompt, str):
-        print(prompt)
 except Exception:
-    pass
-' 2>/dev/null || true
-)"
-WORKSPACE="$(
-  printf '%s' "$PAYLOAD" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-    cwd = data.get("cwd", "") if isinstance(data, dict) else ""
-    if isinstance(cwd, str):
-        print(cwd)
-except Exception:
-    pass
-' 2>/dev/null || true
-)"
+    sys.exit(1)
+value = data.get(sys.argv[1], "") if isinstance(data, dict) else ""
+if not isinstance(value, str) or "\x00" in value:
+    sys.exit(1)
+sys.stdout.write(value + "\x1f")
+' "$1" 2>/dev/null
+}
+
+if ! PROMPT_RAW="$(json_field prompt)"; then
+  exit 0
+fi
+PROMPT="${PROMPT_RAW%$'\x1f'}"
+if ! WORKSPACE_RAW="$(json_field cwd)"; then
+  exit 0
+fi
+WORKSPACE="${WORKSPACE_RAW%$'\x1f'}"
 
 [ -n "$PROMPT" ] || exit 0
 
@@ -54,7 +63,9 @@ if [ -n "$WORKSPACE" ]; then
   ARGS+=(--workspace "$WORKSPACE")
 fi
 
-DECISION="$("$GATE_BIN" "${ARGS[@]}" -- "$PROMPT" 2>/dev/null || true)"
+if ! DECISION="$("$GATE_BIN" "${ARGS[@]}" -- "$PROMPT" 2>/dev/null)"; then
+  exit 0
+fi
 [ -n "$DECISION" ] || exit 0
 
 # Wstrzykuj wyłącznie context_block dla route == "enrich"; każdy błąd = brak outputu.
