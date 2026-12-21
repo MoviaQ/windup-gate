@@ -52,30 +52,36 @@ DEFAULT_THRESHOLD = 0.5
 DEFAULT_MAX_CANDIDATES = 3
 
 
+def _require_positive_finite(name: str, value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite number greater than 0")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be a finite number greater than 0") from exc
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{name} must be a finite number greater than 0")
+    return number
+
+
+def _require_positive_int(name: str, value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be a positive integer")
+    return value
+
+
 @dataclass(frozen=True)
 class SelectorSettings:
-    """Validated ``ToolSelector`` parameters: the single place their rules live."""
+    """Validated parameters shared by direct callers and ``ToolSelector``."""
 
     threshold: float = DEFAULT_THRESHOLD
     max_candidates: int = DEFAULT_MAX_CANDIDATES
 
     def __post_init__(self) -> None:
-        threshold = self.threshold
-        if (
-            isinstance(threshold, bool)
-            or not isinstance(threshold, (int, float))
-            or not math.isfinite(threshold)
-            or threshold <= 0
-        ):
-            raise ValueError("threshold must be a finite number greater than 0")
-        max_candidates = self.max_candidates
-        if (
-            isinstance(max_candidates, bool)
-            or not isinstance(max_candidates, int)
-            or max_candidates < 1
-        ):
-            raise ValueError("max_candidates must be a positive integer")
-        object.__setattr__(self, "threshold", float(threshold))
+        object.__setattr__(self, "threshold", _require_positive_finite("threshold", self.threshold))
+        object.__setattr__(
+            self, "max_candidates", _require_positive_int("max_candidates", self.max_candidates)
+        )
 
 
 DEFAULT_SELECTOR_SETTINGS = SelectorSettings()
@@ -236,9 +242,11 @@ class ToolSelector:
 
     def select(self, request: str, *, max_candidates: int | None = None) -> ToolSelection:
         normalized = normalized_text(request)
-        limit = max_candidates if max_candidates is not None else self.max_candidates
-        if limit < 1:
-            raise ValueError("max_candidates must be positive")
+        limit = (
+            self.max_candidates
+            if max_candidates is None
+            else _require_positive_int("max_candidates", max_candidates)
+        )
         candidates: list[ToolCandidate] = []
         for tool, compiled_keywords in self._compiled:
             matched = tuple(
@@ -274,8 +282,7 @@ def evaluate_selection(
 ) -> dict[str, Any]:
     if not queries:
         raise ValueError("queries must not be empty")
-    if k < 1:
-        raise ValueError("k must be positive")
+    k = _require_positive_int("k", k)
     tools_by_id = {tool.id: tool for tool in selector.tools}
     total_context = sum(len(tool.description) for tool in selector.tools)
     total_tokens = sum(len(tool.description.split()) for tool in selector.tools)
@@ -383,8 +390,7 @@ def select_threshold(
         raise ValueError("queries must not be empty")
     if not threshold_values:
         raise ValueError("threshold_values must not be empty")
-    if k < 1:
-        raise ValueError("k must be positive")
+    k = _require_positive_int("k", k)
     reports = []
     for threshold in threshold_values:
         selector = ToolSelector(tools, threshold=threshold)
