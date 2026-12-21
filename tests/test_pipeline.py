@@ -439,7 +439,7 @@ kind = "windup_language"
     assert main(["preflight", "test", "--config", str(tmp_path / "missing.toml")]) == 2
     assert "error:" in capsys.readouterr().err
 
-    # --language-model does not silently re-enable a specialist disabled in gate.toml.
+    # --language-model explicitly enables a specialist disabled in gate.toml.
     assert (
         main(
             [
@@ -451,13 +451,16 @@ kind = "windup_language"
                 str(cfg),
                 "--language-model",
                 str(tmp_path / "missing.pt"),
+                "--min-score",
+                "0.6",
             ]
         )
         == 0
     )
-    disabled_out = capsys.readouterr()
-    assert json.loads(disabled_out.out)["route"] != "local"
-    assert "missing.pt" not in disabled_out.err
+    enabled_out = capsys.readouterr()
+    assert json.loads(enabled_out.out)["route"] == "fallback"
+    assert "detect_language" in enabled_out.err
+    assert "missing.pt" in enabled_out.err
 
 
 def test_cli_preflight_enrich_route_through_real_gate(artifact, tmp_path, capsys, monkeypatch):

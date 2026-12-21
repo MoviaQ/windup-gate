@@ -100,7 +100,9 @@ def _apply_language_override(
     for spec in specialists:
         if spec.kind == "windup_language":
             matched = True
-            updated.append(replace(spec, settings=LanguageSettings(model=language_model)))
+            updated.append(
+                replace(spec, enabled=True, settings=LanguageSettings(model=language_model))
+            )
         else:
             updated.append(spec)
     if not matched:
