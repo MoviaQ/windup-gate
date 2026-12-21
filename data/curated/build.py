@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 from typing import TypedDict
 
@@ -417,37 +418,41 @@ def build_dataset(output: Path = OUTPUT, *, force: bool = False) -> CuratedManif
     file_sha256: dict[str, str] = {}
     groups_manifest: dict[str, dict[str, str]] = {}
     counts: dict[str, dict[str, int]] = {}
-    for split in SPLITS:
-        rows = rows_for(split)
-        path = output / f"{split}.jsonl"
-        text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
-        path.write_text(text, encoding="utf-8")
-        counts[split] = {
-            label: sum(row["label"] == label for row in rows) for label in CURATED_V1_LABELS
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        staging = Path(tmp)
+        for split in SPLITS:
+            rows = rows_for(split)
+            text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+            (staging / f"{split}.jsonl").write_text(text, encoding="utf-8")
+            counts[split] = {
+                label: sum(row["label"] == label for row in rows) for label in CURATED_V1_LABELS
+            }
+            file_sha256[split] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        for label in CURATED_V1_LABELS:
+            groups_manifest[label] = {
+                f"{label}-{index:02d}": group_split(label, index)
+                for index in range(len(GROUPS[label]))
+            }
+        loaded = load_splits(staging)
+        manifest: CuratedManifest = {
+            "source": SOURCE,
+            "seed": SEED,
+            "labels": list(CURATED_V1_LABELS),
+            "group_split_sizes": GROUP_SPLIT_SIZES,
+            "rule": (
+                "For each label, order group indices by sha256(f'{seed}:{label}:{index}'); "
+                "first 15 groups -> train, next 5 -> validation, last 5 -> test."
+            ),
+            "groups": groups_manifest,
+            "split_counts": counts,
+            "file_sha256": file_sha256,
+            "fingerprints": {split: fingerprint(loaded[split]) for split in SPLITS},
         }
-        file_sha256[split] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    for label in CURATED_V1_LABELS:
-        groups_manifest[label] = {
-            f"{label}-{index:02d}": group_split(label, index) for index in range(len(GROUPS[label]))
-        }
-    loaded = load_splits(output)
-    manifest: CuratedManifest = {
-        "source": SOURCE,
-        "seed": SEED,
-        "labels": list(CURATED_V1_LABELS),
-        "group_split_sizes": GROUP_SPLIT_SIZES,
-        "rule": (
-            "For each label, order group indices by sha256(f'{seed}:{label}:{index}'); "
-            "first 15 groups -> train, next 5 -> validation, last 5 -> test."
-        ),
-        "groups": groups_manifest,
-        "split_counts": counts,
-        "file_sha256": file_sha256,
-        "fingerprints": {split: fingerprint(loaded[split]) for split in SPLITS},
-    }
-    (output / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+        (staging / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        for name in (*(f"{split}.jsonl" for split in SPLITS), "manifest.json"):
+            (staging / name).replace(output / name)
     return manifest
 
 
@@ -467,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         manifest = build_dataset(args.output, force=args.force)
-    except FileExistsError as exc:
+    except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     for split in SPLITS:

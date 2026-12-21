@@ -84,6 +84,11 @@ def load_splits(
                 not isinstance(record.get(key), str) or not record[key].strip() for key in fields
             ):
                 raise DatasetError(f"Expected nonempty string fields {fields} at {location}")
+            for key in ("id", "label", "group_id", "source"):
+                if record[key] != record[key].strip():
+                    raise DatasetError(
+                        f"Field {key!r} must not have leading or trailing whitespace at {location}"
+                    )
             row = Example(**{key: record[key] for key in fields})
             if expected_labels is not None and row.label not in expected_labels:
                 raise DatasetError(f"Unknown label {row.label!r} at {location}")
