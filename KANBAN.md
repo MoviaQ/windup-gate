@@ -1,6 +1,6 @@
 # WindUp Gate — tablica zadań
 
-Aktualizacja: 2026-12-20. Źródło prawdy o statusie i właścicielu pracy.
+Aktualizacja: 2026-12-21. Źródło prawdy o statusie i właścicielu pracy.
 
 Cel i granice systemu: [zakres projektu](docs/project-scope.md).
 Plan przebudowy v2 (Pre-Router przed LLM): [plan v2](plans/v2-prerouter-architecture.md).
@@ -54,6 +54,24 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 | WG-022 | [Integracja adaptera `anna-grep` (`mode="enrich"`)](docs/tasks.md#wg-022--integracja-adaptera-anna-grep-modeenrich) | 🟡 Średnie | Czeka na WG-017, WG-019 oraz stabilne API/CLI projektu `anna-grep` (w rozwoju) |
 | WG-023 | [Benchmark end-to-end: duży LLM z Gate (`anna-grep`) vs bez Gate](docs/tasks.md#wg-023--benchmark-end-to-end-duży-llm-z-gate-anna-grep-vs-bez-gate) | 🔴 Trudne | Czeka na WG-021 i WG-022 |
 | WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | 🟡 Średnie+ | **Wstrzymane** na rzecz przebudowy v2. [Propozycja](docs/wg-014-multilabel-proposal.md) zachowana; wrócimy, gdy realne logi z WG-021 pokażą potrzebę uruchamiania wielu specjalistów na jednym prompcie |
+
+## Błędy z GitHub issues
+
+Otwarte zgłoszenia z etykietą `bug` (stan na 2026-12-21) pogrupowane w paczki po jednym PR, od najwyższej trudności. Kody WG-034–WG-044 nadano paczkom.
+
+| ID | Paczka (1 PR) | Zgłoszenia | Trudność | Pliki |
+|---|---|---|---|---|
+| WG-034 | Telemetria: bezpieczeństwo zapisu, redakcja i eksport logów | [#16](https://github.com/MoviaQ/windup-gate/issues/16), [#17](https://github.com/MoviaQ/windup-gate/issues/17), [#18](https://github.com/MoviaQ/windup-gate/issues/18), [#19](https://github.com/MoviaQ/windup-gate/issues/19), [#20](https://github.com/MoviaQ/windup-gate/issues/20) | 🔴 Trudne | `telemetry.py` |
+| WG-035 | Gate: dokładny budżet kontekstu i bezpieczna granica błędów specjalistów | [#32](https://github.com/MoviaQ/windup-gate/issues/32), [#35](https://github.com/MoviaQ/windup-gate/issues/35) | 🔴 Trudne | `policy.py`, `gate.py`, `types.py` |
+| WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix | [#21](https://github.com/MoviaQ/windup-gate/issues/21), [#22](https://github.com/MoviaQ/windup-gate/issues/22), [#23](https://github.com/MoviaQ/windup-gate/issues/23), [#33](https://github.com/MoviaQ/windup-gate/issues/33) | 🟡 Średnie | `server.py`, `types.py`, `cli.py` |
+| WG-037 | Specjaliści: błędy uszkodzonych artefaktów i ścisła walidacja metadanych | [#34](https://github.com/MoviaQ/windup-gate/issues/34), [#36](https://github.com/MoviaQ/windup-gate/issues/36) | 🟡 Średnie | `specialists/intent.py`, `embeddings.py`, `language.py` |
+| WG-038 | Baseline regułowy: negacja z interpunkcją i konflikt „tłumacz + rzeczownik” | [#38](https://github.com/MoviaQ/windup-gate/issues/38), [#41](https://github.com/MoviaQ/windup-gate/issues/41) | 🟡 Średnie | `text.py`, `baselines.py` |
+| WG-039 | Dane: spójny zapis `build.py` i białe znaki w `load_splits()` | [#30](https://github.com/MoviaQ/windup-gate/issues/30), [#31](https://github.com/MoviaQ/windup-gate/issues/31), [#37](https://github.com/MoviaQ/windup-gate/issues/37) | 🟡 Średnie | `data.py`, `data/curated/build.py` |
+| WG-040 | Evaluation: walidacja etykiet i skończoności w metrykach i progach | [#39](https://github.com/MoviaQ/windup-gate/issues/39), [#40](https://github.com/MoviaQ/windup-gate/issues/40) | 🟢 Łatwe | `evaluation.py` |
+| WG-041 | Szablon hooka: fail-open bez HOME i nienaruszony prompt | [#28](https://github.com/MoviaQ/windup-gate/issues/28), [#29](https://github.com/MoviaQ/windup-gate/issues/29) | 🟢 Łatwe | `examples/windup-gate-preflight.sh` |
+| WG-042 | Benchmarki: baseline na właściwych etykietach i RSS po pomiarach | [#26](https://github.com/MoviaQ/windup-gate/issues/26), [#27](https://github.com/MoviaQ/windup-gate/issues/27) | 🟢 Łatwe | `benchmarks/embedding_intent.py`, `benchmark_gate.py` |
+| WG-043 | CLI: `--language-model` przy wyłączonym specjaliście w `gate.toml` | [#44](https://github.com/MoviaQ/windup-gate/issues/44) | 🟢 Łatwe | `cli.py`, `README.md`, `gate.toml.example` |
+| WG-044 | Walidacja progów i metryk: `ToolSelector` i bramka regresji CI | [#24](https://github.com/MoviaQ/windup-gate/issues/24), [#25](https://github.com/MoviaQ/windup-gate/issues/25) | 🟢 Łatwe | `tools.py`, `scripts/ci_checks.py` |
 
 ## Przegląd
 
@@ -116,3 +134,4 @@ oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
 - 2026-12-20: Rozpisano fazę v2.1 (WG-024–WG-032) jako zadania 1 PR podzielone na poziomy trudności (🟢 Łatwe, 🟡 Średnie, 🔴 Trudne), niezależne od `anna-grep`. Tylko dokumentacja (`KANBAN.md`, `docs/tasks.md`); kod, dane i wagi bez zmian.
 - 2026-12-20: WG-024 ukończone przez OpenCode. Zaktualizowano `README.md` (realne artefakty `models/`, opis `train --calibrated`, `score`/`score_kind`, moduły v2 i komendy CLI), dodano `gate.toml.example` i wykonywalny `examples/windup-gate-preflight.sh` (fail-open, `-- "$PROMPT"`), przeniesiono szablon hooka z `docs/integration-hooks.md` i dopisano jawnie, że telemetria w trybie daemona działa po stronie `serve --telemetry-log`; zaktualizowano `docs/opencode-handoff.md`. Sprawdzenia: `load_config(Path("gate.toml.example"))` i `build_gate()` OK, `preflight --config gate.toml.example` → `route=assist` z `sigmoid_calibrated_probability`, `bash -n` i test fail-open hooka, 0 błędów lokalnych linków/kotwic, `git diff --check` czyste. Bez zmian w `src/`, danych i wagach; końcowy `test` nie był oceniany.
 - 2026-12-20: WG-025 ukończone przez OpenCode. Dodano `compare-calibration` w `cli.py` i read-only/offline `doctor.py` z podkomendą `doctor`; testy `tests/test_doctor.py` i `tests/test_pipeline.py`; aktualizacja kontraktu w `docs/opencode-handoff.md`. Nie ruszano wag, danych ani końcowego `test`.
+- 2026-12-21: Dodano sekcję „Błędy z GitHub issues” z 27 otwartymi zgłoszeniami `bug` pogrupowanymi w 11 paczek PR (kody WG-034–WG-044). Tylko dokumentacja (`KANBAN.md`); kod, dane i wagi bez zmian.
