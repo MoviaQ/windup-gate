@@ -6,40 +6,44 @@
 
 set -uo pipefail
 
-PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-${PWD:-}}"
 GATE_BIN="${WINDUP_GATE_BIN:-$PROJECT_DIR/.venv/bin/windup-gate}"
-SOCK_PATH="${WINDUP_GATE_SOCKET:-${XDG_RUNTIME_DIR:-$HOME/.cache/windup-gate}/gate.sock}"
 
 [ -x "$GATE_BIN" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
+if [ -n "${WINDUP_GATE_SOCKET:-}" ]; then
+  SOCK_PATH="$WINDUP_GATE_SOCKET"
+elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  SOCK_PATH="$XDG_RUNTIME_DIR/windup-gate/gate.sock"
+elif [ -n "${HOME:-}" ]; then
+  SOCK_PATH="$HOME/.cache/windup-gate/gate.sock"
+else
+  exit 0
+fi
+
 PAYLOAD="$(cat 2>/dev/null || true)"
 [ -n "$PAYLOAD" ] || exit 0
 
-PROMPT="$(
+# Append a sentinel so command substitution keeps trailing newlines; decode
+# NUL-containing values as empty (argv cannot represent NUL) -> fail open.
+json_field() {
   printf '%s' "$PAYLOAD" | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
-    prompt = data.get("prompt", "") if isinstance(data, dict) else ""
-    if isinstance(prompt, str):
-        print(prompt)
+    value = data.get(sys.argv[1], "") if isinstance(data, dict) else ""
+    if isinstance(value, str) and "\x00" not in value:
+        sys.stdout.write(value + "\x1f")
 except Exception:
     pass
-' 2>/dev/null || true
-)"
-WORKSPACE="$(
-  printf '%s' "$PAYLOAD" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-    cwd = data.get("cwd", "") if isinstance(data, dict) else ""
-    if isinstance(cwd, str):
-        print(cwd)
-except Exception:
-    pass
-' 2>/dev/null || true
-)"
+' "$1" 2>/dev/null || true
+}
+
+PROMPT_RAW="$(json_field prompt)"
+PROMPT="${PROMPT_RAW%$'\x1f'}"
+WORKSPACE_RAW="$(json_field cwd)"
+WORKSPACE="${WORKSPACE_RAW%$'\x1f'}"
 
 [ -n "$PROMPT" ] || exit 0
 
