@@ -24,14 +24,14 @@ import sklearn
 from _common import memory_mb, percentile
 from sklearn.metrics import f1_score
 
-from windup_gate.baselines import classify
+from windup_gate.baselines import KEYWORD_RULES_LABELS, classify
 from windup_gate.data import fingerprint, load_splits
 from windup_gate.evaluation import calibration_summary
 from windup_gate.policy import Policy
 from windup_gate.specialists.embeddings import EmbeddingIntentClassifier
 from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.training import train
-from windup_gate.types import LEGACY_V1_LABELS, Prediction
+from windup_gate.types import DEFAULT_FALLBACK_LABEL, Prediction
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -79,12 +79,18 @@ def timed_rules(rows: list[Any], repeats: int) -> list[float]:
     return values
 
 
-def rule_metrics(rows: list[Any]) -> dict[str, Any]:
+def _rules_supported(rows: list[Any]) -> bool:
+    return frozenset(row.label for row in rows) == KEYWORD_RULES_LABELS
+
+
+def _rule_metrics(rows: list[Any]) -> dict[str, Any]:
     truth = [row.label for row in rows]
     results = [classify(row.text) for row in rows]
     guesses = [result.label for result in results]
     non_other = [
-        (row, result) for row, result in zip(rows, results, strict=True) if result.label != "other"
+        (row, result)
+        for row, result in zip(rows, results, strict=True)
+        if result.label != DEFAULT_FALLBACK_LABEL
     ]
     correct = sum(row.label == result.label for row, result in non_other)
     return {
@@ -96,7 +102,7 @@ def rule_metrics(rows: list[Any]) -> dict[str, Any]:
             f1_score(
                 truth,
                 guesses,
-                labels=list(LEGACY_V1_LABELS),
+                labels=sorted(KEYWORD_RULES_LABELS),
                 average="macro",
                 zero_division=0,  # pyright: ignore[reportArgumentType]
             )
@@ -104,6 +110,28 @@ def rule_metrics(rows: list[Any]) -> dict[str, Any]:
         "non_other_count": len(non_other),
         "non_other_coverage": len(non_other) / len(rows),
         "non_other_accuracy": correct / len(non_other) if non_other else None,
+    }
+
+
+def rule_metrics(rows: list[Any]) -> dict[str, Any] | None:
+    if not _rules_supported(rows):
+        return None
+    return _rule_metrics(rows)
+
+
+def keyword_rules_report(rows: list[Any], *, repeats: int) -> dict[str, Any] | None:
+    if not _rules_supported(rows):
+        return None
+    prediction_ms = timed_rules(rows, repeats)
+    return {
+        **_rule_metrics(rows),
+        "fit_ms": 0.0,
+        "artifact_bytes": 0,
+        "predict_ms": {
+            "p50": percentile(prediction_ms, 50),
+            "p95": percentile(prediction_ms, 95),
+            "count": len(prediction_ms),
+        },
     }
 
 
@@ -181,8 +209,19 @@ def main() -> int:
     evaluation_texts = [row.text for row in validation_rows]
     tfidf_prediction_ms = timed_predictions(tfidf, evaluation_texts, args.repeats)
     embedding_prediction_ms = timed_predictions(embedding, evaluation_texts, args.repeats)
-    rule_prediction_ms = timed_rules(validation_rows, args.repeats)
-    rules = rule_metrics(validation_rows)
+    keyword_rules = keyword_rules_report(validation_rows, repeats=args.repeats)
+    limitations = [
+        "Validation has 50 synthetic examples; differences are noisy.",
+        "Thresholds and coverage use the default Policy only; no tuning in this comparison.",
+        "Embedding model is multilingual but mini-sized; a larger model may differ.",
+        "Encoder is loaded from local cache; no network or download is performed.",
+        "Test split is not evaluated; this is not a final quality claim.",
+        "Rules have no probability scores, so Brier and log loss apply only to model variants.",
+    ]
+    if keyword_rules is None:
+        limitations.append(
+            "keyword_rules is null because the dataset taxonomy differs from the v1 rule labels."
+        )
 
     embedding_dimension = encoder.get_embedding_dimension()
     report = {
@@ -214,16 +253,7 @@ def main() -> int:
                     "count": len(tfidf_prediction_ms),
                 },
             },
-            "keyword_rules": {
-                **rules,
-                "fit_ms": 0.0,
-                "artifact_bytes": 0,
-                "predict_ms": {
-                    "p50": percentile(rule_prediction_ms, 50),
-                    "p95": percentile(rule_prediction_ms, 95),
-                    "count": len(rule_prediction_ms),
-                },
-            },
+            "keyword_rules": keyword_rules,
             "embedding": {
                 **model_metrics(embedding, validation_rows),
                 "fit_ms": embedding_fit_ms,
@@ -246,14 +276,7 @@ def main() -> int:
             "transformers": None if transformers is None else transformers.__version__,
             "memory_peak_mb_after_benchmark": memory_mb(),
         },
-        "limitations": [
-            "Validation has 50 synthetic examples; differences are noisy.",
-            "Thresholds and coverage use the default Policy only; no tuning in this comparison.",
-            "Embedding model is multilingual but mini-sized; a larger model may differ.",
-            "Encoder is loaded from local cache; no network or download is performed.",
-            "Test split is not evaluated; this is not a final quality claim.",
-            "Rules have no probability scores, so Brier and log loss apply only to model variants.",
-        ],
+        "limitations": limitations,
         "notes": [
             "Predict timing includes one encoder/text or TF-IDF transform per call.",
             "Fit time includes artifact writing for TF-IDF and train encoding for embeddings.",

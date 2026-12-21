@@ -16,8 +16,14 @@ DEFAULT_ENRICH_MIN_SCORE = 0.4
 DEFAULT_ENRICH_MIN_MARGIN = 0.08
 
 
-def _require_unit_float(name: str, value: float) -> None:
-    if isinstance(value, bool) or not math.isfinite(value) or not 0 <= value <= 1:
+def require_unit_float(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be finite and between 0 and 1")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be finite and between 0 and 1") from exc
+    if not math.isfinite(number) or not 0 <= number <= 1:
         raise ValueError(f"{name} must be finite and between 0 and 1")
 
 
@@ -49,8 +55,8 @@ class Policy:
     allowed_labels: Collection[str] | None = None
 
     def __post_init__(self) -> None:
-        _require_unit_float("min_score", self.min_score)
-        _require_unit_float("min_margin", self.min_margin)
+        require_unit_float("min_score", self.min_score)
+        require_unit_float("min_margin", self.min_margin)
         enrich_score = (
             min(DEFAULT_ENRICH_MIN_SCORE, self.min_score)
             if self.enrich_min_score is None
@@ -61,8 +67,8 @@ class Policy:
             if self.enrich_min_margin is None
             else self.enrich_min_margin
         )
-        _require_unit_float("enrich_min_score", enrich_score)
-        _require_unit_float("enrich_min_margin", enrich_margin)
+        require_unit_float("enrich_min_score", enrich_score)
+        require_unit_float("enrich_min_margin", enrich_margin)
         if enrich_score > self.min_score:
             raise ValueError("enrich_min_score must be <= min_score")
         if enrich_margin > self.min_margin:

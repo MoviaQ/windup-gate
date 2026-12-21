@@ -26,6 +26,7 @@ max_context_items = 10
 # Wyłączony przykład specjalisty solve `windup-language-recog`.
 # Aby go włączyć: ustaw enabled = true, wskaż zaufane lokalne wagi i dodaj źródła
 # upstream do PYTHONPATH (szczegóły w README, sekcja „Istniejący detektor języka”).
+# Jawna flaga CLI `--language-model` włącza tego specjalistę nawet przy enabled = false.
 [specialists.detect_language]
 enabled = false
 kind = "windup_language"
