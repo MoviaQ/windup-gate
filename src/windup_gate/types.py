@@ -10,10 +10,12 @@ DEFAULT_FALLBACK_LABEL = "other"
 LEGACY_V1_LABELS = ("code_help", "detect_language", "other", "summarize", "translate")
 TFIDF_ARTIFACT_KIND = "tfidf_intent"
 EMBEDDING_ARTIFACT_KIND = "embedding_intent"
+RULE_MATCH_SCORE_KIND = "rule_match"
 
 Route = Literal["local", "enrich", "assist", "fallback"]
 SpecialistMode = Literal["solve", "enrich"]
 ContextKind = Literal["file_slice", "file_path", "tool_hint", "note"]
+RouterKind = Literal["tfidf", "rules", "hybrid"]
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,9 @@ class Prediction:
 class Router(Protocol):
     @property
     def labels(self) -> tuple[str, ...]: ...
+
+    @property
+    def model_version(self) -> str: ...
 
     def predict(self, text: str) -> Prediction: ...
 

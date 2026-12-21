@@ -20,6 +20,8 @@ from windup_gate.types import (
 
 
 class StubRouter:
+    model_version = "stub"
+
     def __init__(
         self,
         label="translate",
@@ -381,6 +383,8 @@ def test_solve_and_enrich_use_separate_policy_thresholds(tmp_path):
 def test_gate_accepts_swappable_non_ml_router(tmp_path):
     class RuleRouter:
         labels = ("code_help", "other")
+
+        model_version = "stub"
 
         def predict(self, text: str) -> Prediction:
             label = "code_help" if "grep" in text else "other"
