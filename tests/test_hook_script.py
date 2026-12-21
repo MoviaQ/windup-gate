@@ -23,7 +23,11 @@ def gate_stub(tmp_path: Path):
         "import json, os, sys\n"
         "with open(os.environ['RECORD_FILE'], 'w', encoding='utf-8') as handle:\n"
         "    json.dump(sys.argv[1:], handle)\n"
-        "print(json.dumps({'route': 'assist'}))\n",
+        "payload = {'route': os.environ.get('STUB_ROUTE', 'assist')}\n"
+        "if 'STUB_CONTEXT_BLOCK' in os.environ:\n"
+        "    payload['context_block'] = os.environ['STUB_CONTEXT_BLOCK']\n"
+        "print(json.dumps(payload))\n"
+        "raise SystemExit(int(os.environ.get('STUB_EXIT_CODE', '0')))\n",
         encoding="utf-8",
     )
     stub.chmod(0o755)
@@ -81,6 +85,41 @@ def test_hook_preserves_trailing_newlines_in_prompt(gate_stub, tmp_path):
         "--",
         prompt,
     ]
+
+
+def test_hook_fails_open_on_nul_in_workspace(gate_stub, tmp_path):
+    stub, record = gate_stub
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "WINDUP_GATE_BIN": str(stub),
+        "WINDUP_GATE_SOCKET": str(tmp_path / "gate.sock"),
+        "RECORD_FILE": str(record),
+    }
+    result = _run_hook(json.dumps({"prompt": "hello", "cwd": "a\u0000b"}), env)
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert result.stderr == ""
+    assert not record.exists()
+
+
+def test_hook_fails_open_when_cli_exits_nonzero_with_stdout(gate_stub, tmp_path):
+    stub, record = gate_stub
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "WINDUP_GATE_BIN": str(stub),
+        "WINDUP_GATE_SOCKET": str(tmp_path / "gate.sock"),
+        "RECORD_FILE": str(record),
+        "STUB_ROUTE": "enrich",
+        "STUB_CONTEXT_BLOCK": "leak",
+        "STUB_EXIT_CODE": "1",
+    }
+    result = _run_hook(json.dumps({"prompt": "hello", "cwd": str(tmp_path)}), env)
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert result.stderr == ""
+    assert record.exists()
 
 
 def test_hook_uses_xdg_runtime_socket_without_home(gate_stub):
