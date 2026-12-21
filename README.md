@@ -72,7 +72,8 @@ pod przyszły `anna-grep` (WG-022). Plik jest czytany wbudowanym `tomllib`, bez 
 
 Ścieżki względne w `gate.toml` są rozwiązywane względem katalogu pliku konfiguracyjnego;
 ścieżki podane flagami CLI (np. `--model`, `--language-model`) są względne względem bieżącego
-katalogu i nadpisują wartości z konfiguracji. Pole `context_block` (dodawane przy
+katalogu i nadpisują wartości z konfiguracji. Jawna flaga `--language-model` włącza też
+specjalistę `windup_language`, nawet gdy w pliku konfiguracyjnym ma `enabled = false`. Pole `context_block` (dodawane przy
 `--include-context-block`) wypełnia się dla specjalistów trybu `enrich` (np. planowanego
 `anna-grep` z WG-022); dla pozostałych tras wynosi `null`. Komenda `analyze` pozostaje dostępna
 dla kompatybilności z v1. Brak modelu zwraca jawny fallback oraz komunikat na stderr.
