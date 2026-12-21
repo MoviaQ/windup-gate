@@ -384,6 +384,23 @@ def test_calibration_summary_rejects_label_outside_taxonomy_or_not_argmax():
         )
 
 
+@pytest.mark.parametrize("bad_score", [float("nan"), float("inf"), float("-inf"), True, "0.9"])
+def test_calibration_summary_rejects_invalid_score_values(bad_score):
+    with pytest.raises(ValueError, match=r"prediction\.scores"):
+        calibration_summary(
+            [
+                Prediction(
+                    label="a",
+                    score=0.9,
+                    margin=0.8,
+                    model_version="test",
+                    scores={"a": bad_score, "b": 0.1},
+                )
+            ],
+            ["a"],
+        )
+
+
 def test_calibrated_artifact_requires_calibrated_score_kind(tmp_path):
     path = tmp_path / "calibrated.joblib"
     train_calibrated(DATA, path, folds=5)

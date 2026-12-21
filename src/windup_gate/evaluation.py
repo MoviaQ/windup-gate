@@ -1,7 +1,6 @@
 """Evaluate intent acceptance separately from task completion."""
 
 import bisect
-import math
 from collections import Counter
 from collections.abc import Callable, Sequence
 from operator import itemgetter
@@ -12,7 +11,7 @@ from sklearn.metrics import classification_report, confusion_matrix, f1_score, l
 
 from windup_gate.baselines import KEYWORD_RULES_LABELS, RuleResult, classify
 from windup_gate.data import Example, fingerprint, load_splits, split_labels
-from windup_gate.policy import Policy
+from windup_gate.policy import Policy, require_unit_float
 from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.types import DEFAULT_FALLBACK_LABEL, Prediction
 
@@ -247,14 +246,8 @@ def calibration_summary(
         if set(prediction.scores) != label_set:
             raise ValueError("Every prediction must contain all taxonomy scores")
         row = [prediction.scores[label] for label in ordered_labels]
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or value < 0
-            for value in row
-        ):
-            raise ValueError("Scores must be finite and nonnegative")
+        for label, value in zip(ordered_labels, row, strict=True):
+            require_unit_float(f"prediction.scores[{label!r}]", value)
         if abs(sum(row) - 1.0) > 1e-6:
             raise ValueError("Scores must sum to 1")
         if prediction.label not in label_set:
@@ -343,16 +336,6 @@ def _threshold_grid(values: Sequence[float], max_grid: int) -> list[float]:
     return [unique[index] for index in sorted(indices)]
 
 
-def _require_probability(name: str, value: Any) -> None:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or not 0.0 <= value <= 1.0
-    ):
-        raise ValueError(f"{name} must be a finite number between 0 and 1")
-
-
 def select_policy_thresholds(
     predictions: list[Prediction],
     truth: list[str],
@@ -387,8 +370,8 @@ def select_policy_thresholds(
         allowed_labels=allowed_labels,
     )
     for prediction in predictions:
-        _require_probability("prediction.score", prediction.score)
-        _require_probability("prediction.margin", prediction.margin)
+        require_unit_float("prediction.score", prediction.score)
+        require_unit_float("prediction.margin", prediction.margin)
 
     eligible = [
         (prediction.score, prediction.margin, prediction.label == expected)
