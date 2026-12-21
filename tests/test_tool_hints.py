@@ -44,6 +44,7 @@ def _write_catalog(path: Path) -> Path:
 
 class _StubRouter:
     labels: tuple[str, ...] = ("translate", "other")
+    model_version = "stub-router"
 
     def predict(self, text: str) -> Prediction:
         return Prediction("translate", 0.9, 0.5, "stub-router", {"translate": 0.9})

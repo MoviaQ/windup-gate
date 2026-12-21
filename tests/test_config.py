@@ -3,9 +3,11 @@
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from windup_gate.cli import main
 from windup_gate.config import (
     ConfigError,
     GateConfig,
@@ -19,7 +21,7 @@ from windup_gate.specialists.language import WindupLanguageSpecialist
 from windup_gate.specialists.tool_hints import ToolHintsSpecialist
 from windup_gate.tools import SelectorSettings
 from windup_gate.training import train
-from windup_gate.types import Request
+from windup_gate.types import Request, RouterKind
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "demo"
 
@@ -192,6 +194,71 @@ def test_importing_windup_gate_stays_lazy_without_sklearn():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ('kind = "magic"', "kind"),
+        ("kind = 3", "kind"),
+        ('kind = "rules"\nmodel = "m.joblib"', "model"),
+    ],
+)
+def test_invalid_router_section_is_rejected(tmp_path, body, message):
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text(f"[router]\n{body}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match=message):
+        load_config(cfg)
+
+
+def test_unknown_router_kind_is_rejected_when_building_directly():
+    with pytest.raises(ConfigError, match="kind"):
+        build_gate(GateConfig(router_kind=cast(RouterKind, "magic")))
+
+
+def test_rules_router_builds_without_model_or_sklearn(tmp_path):
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text('[router]\nkind = "rules"\n', encoding="utf-8")
+    code = (
+        "import sys; from pathlib import Path; "
+        "from windup_gate.config import build_gate, load_config; "
+        f"built = build_gate(load_config(Path({str(cfg)!r}))); "
+        "assert built.router_error is None and built.gate.router is not None; "
+        "assert not {'sklearn', 'joblib'} & set(sys.modules)"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_hybrid_router_from_config(tmp_path):
+    model_path = tmp_path / "intent.joblib"
+    train(DATA, model_path)
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text('[router]\nkind = "hybrid"\nmodel = "intent.joblib"\n', encoding="utf-8")
+    built = build_gate(load_config(cfg))
+    assert built.router_error is None
+    decision = built.gate.analyze(Request("Przetłumacz ten list"))
+    assert decision.prediction is not None
+    assert decision.prediction.score_kind == "rule_match"
+    assert decision.prediction.model_version.startswith("hybrid(")
+
+
+def test_hybrid_with_missing_model_does_not_degrade_to_rules(tmp_path):
+    built = build_gate(GateConfig(router_kind="hybrid", router_model=tmp_path / "none.joblib"))
+    assert built.router_error is not None
+    assert built.gate.router is None
+
+
+@pytest.mark.parametrize(
+    ("flags", "code"),
+    [([], 0), (["--model", "x.joblib"], 2)],
+)
+def test_preflight_keeps_rules_router_from_config(tmp_path, capsys, flags, code):
+    cfg = tmp_path / "gate.toml"
+    cfg.write_text('[router]\nkind = "rules"\n', encoding="utf-8")
+    argv = ["preflight", "Przetłumacz ten list", "--config", str(cfg), *flags]
+    assert main(argv) == code
+    if code == 0:
+        assert '"score_kind": "rule_match"' in capsys.readouterr().out
 
 
 def _specialist_toml(tmp_path: Path, body: str) -> Path:

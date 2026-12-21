@@ -19,6 +19,8 @@ from windup_gate.types import Prediction, Request
 class Intent:
     labels: tuple[str, ...] = ("detect_language", "translate", "other")
 
+    model_version = "intent-fixture"
+
     def __init__(self, label="detect_language", score=0.95):
         self.label = label
         self.score = score

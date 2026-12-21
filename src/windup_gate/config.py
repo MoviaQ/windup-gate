@@ -8,17 +8,20 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, assert_never, get_args
 
 from windup_gate.gate import Gate
 from windup_gate.policy import Policy
+from windup_gate.router import HybridRouter, KeywordRuleRouter
 from windup_gate.specialists.base import LocalSpecialist
 from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings, read_catalog
+from windup_gate.types import Router, RouterKind
 
 DEFAULT_ROUTER_MODEL = Path("models/intent.joblib")
+DEFAULT_ROUTER_KIND: RouterKind = "tfidf"
 
 _TOP_LEVEL_KEYS = frozenset({"router", "policy", "specialists"})
-_ROUTER_KEYS = frozenset({"model"})
+_ROUTER_KEYS = frozenset({"kind", "model"})
 _POLICY_KEYS = frozenset(
     {
         "min_score",
@@ -155,6 +158,7 @@ class GateConfig:
     router_model: Path = DEFAULT_ROUTER_MODEL
     policy_overrides: dict[str, Any] = field(default_factory=dict)
     specialists: tuple[SpecialistConfig, ...] = ()
+    router_kind: RouterKind = DEFAULT_ROUTER_KIND
 
     @property
     def policy(self) -> Policy:
@@ -205,6 +209,14 @@ def _require_nonempty_str(field_name: str, value: Any) -> str:
 def _resolve_path(base_dir: Path, raw: str | Path) -> Path:
     path = Path(raw)
     return path if path.is_absolute() else (base_dir / path)
+
+
+def _require_router_kind(value: Any) -> RouterKind:
+    kinds: tuple[RouterKind, ...] = get_args(RouterKind)
+    for kind in kinds:
+        if value == kind:
+            return kind
+    raise ConfigError(f"[router].kind must be one of {list(kinds)}, got {value!r}")
 
 
 def _parse_policy_overrides(raw: Mapping[str, Any]) -> dict[str, Any]:
@@ -280,10 +292,14 @@ def load_config(path: Path) -> GateConfig:
     base_dir = config_path.resolve().parent
 
     router_model = _resolve_path(base_dir, DEFAULT_ROUTER_MODEL)
+    router_kind = DEFAULT_ROUTER_KIND
     if "router" in data:
         router_table = _require_table("router", data["router"])
         _reject_unknown_keys("[router]", router_table, _ROUTER_KEYS)
+        router_kind = _require_router_kind(router_table.get("kind", DEFAULT_ROUTER_KIND))
         if "model" in router_table:
+            if router_kind == "rules":
+                raise ConfigError("[router].model is not used with kind='rules'; remove it")
             router_model = _resolve_path(
                 base_dir, _require_nonempty_str("[router].model", router_table["model"])
             )
@@ -300,6 +316,7 @@ def load_config(path: Path) -> GateConfig:
     )
     config = GateConfig(
         router_model=router_model,
+        router_kind=router_kind,
         policy_overrides=policy_overrides,
         specialists=specialists,
     )
@@ -334,20 +351,37 @@ def _validate_against_router_labels(
             )
 
 
+def _build_router(kind: RouterKind, model_path: Path) -> Router | str:
+    """Return the router, or the reason its model could not be loaded."""
+    if kind == "rules":
+        return KeywordRuleRouter()
+    from windup_gate.specialists.intent import IntentClassifier, ModelError
+
+    try:
+        model = IntentClassifier.load(model_path)
+    except ModelError as exc:
+        return str(exc)
+    match kind:
+        case "tfidf":
+            return model
+        case "hybrid":
+            try:
+                return HybridRouter(model)
+            except ValueError as exc:
+                raise ConfigError(str(exc)) from exc
+        case _:
+            assert_never(kind)
+
+
 def build_gate(
     config: GateConfig, *, policy_overrides: Mapping[str, Any] | None = None
 ) -> BuiltGate:
     """Build a Gate from GateConfig; router load errors become explicit fallback state."""
-    from windup_gate.specialists.intent import IntentClassifier, ModelError
-
+    kind = _require_router_kind(config.router_kind)
     policy = config.build_policy(policy_overrides)
     specialists = config.build_specialists()
-    router = None
-    router_error: str | None = None
-    try:
-        router = IntentClassifier.load(config.router_model)
-    except ModelError as exc:
-        router_error = str(exc)
+    built = _build_router(kind, config.router_model)
+    router, router_error = (None, built) if isinstance(built, str) else (built, None)
     if router is not None:
         _validate_against_router_labels(frozenset(router.labels), policy, specialists)
     return BuiltGate(gate=Gate(router, policy, specialists=specialists), router_error=router_error)

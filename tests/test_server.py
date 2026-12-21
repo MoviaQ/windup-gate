@@ -55,6 +55,8 @@ from windup_gate.types import (
 class _StubRouter:
     labels: tuple[str, ...] = ("code_search", "detect_language", "translate", "other")
 
+    model_version = "stub"
+
     def __init__(self, label: str = "translate", score: float = 0.9, margin: float = 0.5) -> None:
         self._label = label
         self._score = score

@@ -4,7 +4,13 @@ import math
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from windup_gate.types import DEFAULT_FALLBACK_LABEL, ContextItem, Prediction, SpecialistMode
+from windup_gate.types import (
+    DEFAULT_FALLBACK_LABEL,
+    RULE_MATCH_SCORE_KIND,
+    ContextItem,
+    Prediction,
+    SpecialistMode,
+)
 
 DEFAULT_ENRICH_MIN_SCORE = 0.4
 DEFAULT_ENRICH_MIN_MARGIN = 0.08
@@ -89,6 +95,9 @@ class Policy:
             return "unsupported_intent"
         if self.allowed_labels is not None and prediction.label not in self.allowed_labels:
             return "unsupported_intent"
+        # Rules give no probability: 1.0 is a match, anything else an abstention.
+        if prediction.score_kind == RULE_MATCH_SCORE_KIND:
+            return None if prediction.score == 1.0 else "unsupported_intent"
         if mode == "enrich":
             min_score = self.min_score if self.enrich_min_score is None else self.enrich_min_score
             min_margin = (

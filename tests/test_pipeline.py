@@ -299,7 +299,7 @@ def test_custom_taxonomy_end_to_end_train_calibrate_gate_and_evaluate(tmp_path):
         keyword_classifier=lambda text: RuleResult(
             label="code_search" if "grep" in text else "other",
             matches=(),
-            reason="custom",
+            reason="single_intent",
             rules_version="custom-v1",
         ),
     )

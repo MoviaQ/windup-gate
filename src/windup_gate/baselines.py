@@ -1,4 +1,4 @@
-"""Deterministic keyword rules used as a comparison baseline, not as a model.
+"""Deterministic keyword rules: an evaluation baseline and the source of ``router.py``.
 
 The rules are hand-written heuristics over the five v1 Polish intent labels.
 They return a label, not a probability: a matched word is not calibrated
@@ -7,12 +7,15 @@ confidence and it does not mean that Gate can execute the task.
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from windup_gate.text import NEGATION_MARKERS, normalized_text, previous_token
 from windup_gate.types import LEGACY_V1_LABELS
 
 RULES_VERSION = "keyword-rules-v3"
 KEYWORD_RULES_LABELS = frozenset(LEGACY_V1_LABELS)
+
+RuleReason = Literal["single_intent", "no_match", "negated_match", "conflict", "unknown_label"]
 
 
 @dataclass(frozen=True)
@@ -34,7 +37,7 @@ class RuleMatch:
 class RuleResult:
     label: str
     matches: tuple[RuleMatch, ...]
-    reason: str
+    reason: RuleReason
     rules_version: str = RULES_VERSION
 
 

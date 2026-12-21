@@ -78,6 +78,10 @@ class EmbeddingIntentClassifier:
         }
         return cls(classifier, encoder, metadata)
 
+    @property
+    def model_version(self) -> str:
+        return self.metadata["model_version"]
+
     def predict(self, text: str) -> Prediction:
         vectors = np.asarray(self.encoder([text]), dtype=float)
         if vectors.ndim != 2 or vectors.shape[0] != 1:
@@ -93,7 +97,7 @@ class EmbeddingIntentClassifier:
             label=label,
             score=scores[label],
             margin=scores[label] - scores[ranked[1]],
-            model_version=self.metadata["model_version"],
+            model_version=self.model_version,
             scores=scores,
             # Embeddings produce a vector for any nonempty text; there is no
             # vocabulary-based unknown-token guard here.
