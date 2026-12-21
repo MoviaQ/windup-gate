@@ -134,7 +134,8 @@ def build_report(
         start = time.perf_counter()
         model.predict(text)
         prediction_times.append((time.perf_counter() - start) * 1000)
-    return {
+    language = language_measurements(language_source, language_weights, language_repeats)
+    report = {
         "scope": "local intent path; not an LLM cost comparison",
         "model_version": model.metadata.get("model_version"),
         "model_path": str(model_path),
@@ -168,16 +169,15 @@ def build_report(
             "model_load": summary_ms(load_times),
             "intent_prediction": summary_ms(prediction_times),
         },
-        "memory": {
-            "rss_peak_mb_after_benchmark": memory_mb(),
-        },
-        "language": language_measurements(language_source, language_weights, language_repeats),
+        "language": language,
         "notes": [
             "All text inputs are explicit local constants; the final test split is not used.",
             "Filesystem and CPU state affect timings; rerun on the target machine.",
             "No network is used by this script.",
         ],
     }
+    report["memory"] = {"rss_peak_mb_after_benchmark": memory_mb()}
+    return report
 
 
 def main() -> int:

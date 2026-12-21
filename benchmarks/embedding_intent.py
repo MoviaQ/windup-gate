@@ -24,14 +24,14 @@ import sklearn
 from _common import memory_mb, percentile
 from sklearn.metrics import f1_score
 
-from windup_gate.baselines import classify
+from windup_gate.baselines import KEYWORD_RULES_LABELS, classify
 from windup_gate.data import fingerprint, load_splits
 from windup_gate.evaluation import calibration_summary
 from windup_gate.policy import Policy
 from windup_gate.specialists.embeddings import EmbeddingIntentClassifier
 from windup_gate.specialists.intent import IntentClassifier
 from windup_gate.training import train
-from windup_gate.types import LEGACY_V1_LABELS, Prediction
+from windup_gate.types import DEFAULT_FALLBACK_LABEL, Prediction
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -79,12 +79,17 @@ def timed_rules(rows: list[Any], repeats: int) -> list[float]:
     return values
 
 
-def rule_metrics(rows: list[Any]) -> dict[str, Any]:
+def rule_metrics(rows: list[Any]) -> dict[str, Any] | None:
+    row_labels = {row.label for row in rows}
+    if frozenset(row_labels) != KEYWORD_RULES_LABELS:
+        return None
     truth = [row.label for row in rows]
     results = [classify(row.text) for row in rows]
     guesses = [result.label for result in results]
     non_other = [
-        (row, result) for row, result in zip(rows, results, strict=True) if result.label != "other"
+        (row, result)
+        for row, result in zip(rows, results, strict=True)
+        if result.label != DEFAULT_FALLBACK_LABEL
     ]
     correct = sum(row.label == result.label for row, result in non_other)
     return {
@@ -96,7 +101,7 @@ def rule_metrics(rows: list[Any]) -> dict[str, Any]:
             f1_score(
                 truth,
                 guesses,
-                labels=list(LEGACY_V1_LABELS),
+                labels=sorted(KEYWORD_RULES_LABELS),
                 average="macro",
                 zero_division=0,  # pyright: ignore[reportArgumentType]
             )
@@ -181,8 +186,8 @@ def main() -> int:
     evaluation_texts = [row.text for row in validation_rows]
     tfidf_prediction_ms = timed_predictions(tfidf, evaluation_texts, args.repeats)
     embedding_prediction_ms = timed_predictions(embedding, evaluation_texts, args.repeats)
-    rule_prediction_ms = timed_rules(validation_rows, args.repeats)
     rules = rule_metrics(validation_rows)
+    rule_prediction_ms = timed_rules(validation_rows, args.repeats) if rules is not None else []
 
     embedding_dimension = encoder.get_embedding_dimension()
     report = {
@@ -214,16 +219,20 @@ def main() -> int:
                     "count": len(tfidf_prediction_ms),
                 },
             },
-            "keyword_rules": {
-                **rules,
-                "fit_ms": 0.0,
-                "artifact_bytes": 0,
-                "predict_ms": {
-                    "p50": percentile(rule_prediction_ms, 50),
-                    "p95": percentile(rule_prediction_ms, 95),
-                    "count": len(rule_prediction_ms),
-                },
-            },
+            "keyword_rules": (
+                {
+                    **rules,
+                    "fit_ms": 0.0,
+                    "artifact_bytes": 0,
+                    "predict_ms": {
+                        "p50": percentile(rule_prediction_ms, 50),
+                        "p95": percentile(rule_prediction_ms, 95),
+                        "count": len(rule_prediction_ms),
+                    },
+                }
+                if rules is not None
+                else None
+            ),
             "embedding": {
                 **model_metrics(embedding, validation_rows),
                 "fit_ms": embedding_fit_ms,
