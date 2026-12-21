@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import socket
+import socketserver
 import stat
 import subprocess
 import sys
@@ -24,6 +25,7 @@ from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.server import (
     GateHTTPServer,
+    GateService,
     GateUnixServer,
     LocalDaemonServer,
     _is_socket_active,
@@ -33,6 +35,7 @@ from windup_gate.server import (
     validate_loopback_host,
     validate_loopback_url,
 )
+from windup_gate.specialists.base import SpecialistRuntimeError
 from windup_gate.specialists.tool_hints import ToolHintsSpecialist
 from windup_gate.types import (
     _CONTEXT_KINDS,
@@ -119,6 +122,7 @@ def _running_server(
     socket_path: Path | None = None,
     request_timeout: float = 5.0,
     lock_timeout: float = 5.0,
+    auth_token: str | None = None,
 ) -> Iterator[LocalDaemonServer]:
     server = create_server(
         built,
@@ -127,6 +131,7 @@ def _running_server(
         socket_path=socket_path,
         request_timeout=request_timeout,
         lock_timeout=lock_timeout,
+        auth_token=auth_token,
     )
     thread = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
@@ -642,6 +647,323 @@ def test_unix_socket_fails_closed_on_probe_errors_and_logs_cleanup_warning(monke
             monkeypatch.undo()
             if sock_path.exists():
                 sock_path.unlink()
+
+
+_TOKEN = "test-token-0123456789"  # noqa: S105 - throwaway test fixture
+
+
+def _raw_status(
+    port: int, method: str, path: str, authorization: str | None, **fields: str
+) -> tuple[int, str]:
+    body = json.dumps({"text": "hi", **fields}).encode() if method == "POST" else None
+    headers = {"Content-Type": "application/json"}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2.0)
+    try:
+        conn.request(method, path, body=body, headers=headers)
+        response = conn.getresponse()
+        return response.status, response.read().decode("utf-8")
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", "/health"), ("POST", "/preflight")])
+def test_tcp_token_guards_health_and_preflight(method, path):
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built, auth_token=_TOKEN) as server:
+        assert isinstance(server, GateHTTPServer)
+        port = server.server_address[1]
+        for authorization in (None, "Bearer wrong", _TOKEN, f"Bearer {_TOKEN}x", "Bearer \xf3\xff"):
+            status, body = _raw_status(port, method, path, authorization)
+            assert status == 401
+            assert _TOKEN not in body
+        assert _raw_status(port, method, path, f"Bearer {_TOKEN}")[0] == 200
+
+
+def test_client_sends_token_and_fails_open_without_it():
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built, auth_token=_TOKEN) as server:
+        url = server.endpoint
+        assert check_health(url=url, auth_token=_TOKEN)["status"] == "ok"
+        ok = preflight_via_daemon(Request("hi"), url=url, auth_token=_TOKEN)
+        assert ok.route == "assist"
+        for token in (None, "wrong"):
+            denied = preflight_via_daemon(Request("hi"), url=url, auth_token=token)
+            assert denied.route == "fallback"
+            assert denied.reason == "daemon_protocol_error"
+            assert "401" in (denied.error or "")
+            assert _TOKEN not in (denied.error or "")
+
+
+@pytest.mark.parametrize("bad", ["", "with space", "line\nbreak", "zażółć"])
+def test_invalid_tokens_are_rejected_without_echo(bad):
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with pytest.raises(ValueError, match="auth token") as server_error:
+        create_server(built, port=0, auth_token=bad)
+    with pytest.raises(ValueError, match="auth token") as client_error:
+        preflight_via_daemon(Request("hi"), url="http://127.0.0.1:1", auth_token=bad)
+    if bad:
+        assert bad not in str(server_error.value) + str(client_error.value)
+
+
+def test_token_is_not_accepted_for_unix_socket(tmp_path):
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with pytest.raises(ValueError, match="TCP"):
+        create_server(built, socket_path=tmp_path / "g.sock", auth_token=_TOKEN)
+    with pytest.raises(ValueError, match="TCP"):
+        preflight_via_daemon(Request("hi"), socket_path=tmp_path / "g.sock", auth_token=_TOKEN)
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_serve_refuses_to_start_without_token_value(value, monkeypatch, capsys):
+    monkeypatch.delenv("WG_TEST_TOKEN", raising=False)
+    if value is not None:
+        monkeypatch.setenv("WG_TEST_TOKEN", value)
+    monkeypatch.setattr("windup_gate.cli.create_server", lambda *a, **k: pytest.fail("started"))
+    assert main(["serve", "--auth-token-env", "WG_TEST_TOKEN"]) == 2
+    assert "--auth-token-env" in capsys.readouterr().err
+
+
+def test_cli_never_echoes_a_token_mistaken_for_a_variable_name(capsys):
+    assert main(["preflight", "--url", "http://127.0.0.1:1", "--auth-token-env", _TOKEN, "x"]) == 2
+    captured = capsys.readouterr()
+    assert _TOKEN not in captured.out + captured.err
+
+
+def test_cli_preflight_reads_token_from_env(monkeypatch, capsys):
+    monkeypatch.setenv("WG_TEST_TOKEN", _TOKEN)
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built, auth_token=_TOKEN) as server:
+        args = ["preflight", "--url", server.endpoint, "--auth-token-env", "WG_TEST_TOKEN"]
+        assert main([*args, "--", "hi"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["route"] == "assist"
+    assert _TOKEN not in captured.out + captured.err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["serve", "--socket", "g.sock", "--auth-token-env", "X"],
+        ["preflight", "--auth-token-env", "X", "hi"],
+        ["preflight", "--socket", "g.sock", "--auth-token-env", "X", "hi"],
+    ],
+)
+def test_cli_rejects_token_flag_outside_tcp(argv):
+    with pytest.raises(SystemExit):
+        main(argv)
+
+
+class _WarmStub(_StubEnrich):
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__()
+        self.error = error
+        self.warmed = 0
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.release.set()
+
+    def warmup(self) -> None:
+        self.entered.set()
+        assert self.release.wait(timeout=5.0)
+        if self.error is not None:
+            raise self.error
+        self.warmed += 1
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (SpecialistRuntimeError("no weights"), "no weights"),
+        (KeyError("hidden"), "KeyError"),
+        (ValueError("hidden"), "ValueError"),
+    ],
+)
+def test_warmup_continues_after_failure_and_reports_it(error, shown, capsys):
+    broken, healthy = _WarmStub(error), _WarmStub()
+    specialists = {"code_search": broken, "translate": healthy, "other": _StubEnrich()}
+    service = GateService(BuiltGate(gate=Gate(_StubRouter(), specialists=specialists)))
+    service.warmup()
+    assert healthy.warmed == 1
+    err = capsys.readouterr().err
+    assert "code_search" in err and shown in err
+    assert "hidden" not in err
+
+
+def test_serve_cli_warmup_does_not_block_health(monkeypatch):
+    stub = _WarmStub()
+    stub.release.clear()
+    built = BuiltGate(gate=Gate(_StubRouter(), specialists={"code_search": stub}))
+    monkeypatch.setattr("windup_gate.cli.build_gate", lambda config: built)
+
+    def fake_serve(server, *, on_ready=None):
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert on_ready is not None
+            on_ready()
+            assert stub.entered.wait(timeout=2.0)
+            assert check_health(url=server.endpoint)["status"] == "ok"
+            assert stub.warmed == 0
+        finally:
+            stub.release.set()
+            server.shutdown()
+            server.server_close()
+
+    monkeypatch.setattr("windup_gate.cli.serve_until_signal", fake_serve)
+    assert main(["serve", "--port", "0", "--warmup"]) == 0
+
+
+def test_parallel_requests_are_serialized_by_the_lock(tmp_path):
+    class _Gauge(_StubEnrich):
+        active = 0
+        peak = 0
+
+        def run(self, request: Request) -> SpecialistOutcome:
+            type(self).active += 1
+            type(self).peak = max(type(self).peak, type(self).active)
+            try:
+                return super().run(request)
+            finally:
+                type(self).active -= 1
+
+    specialist = _Gauge(delay_seconds=0.3)
+    built = BuiltGate(
+        gate=Gate(_StubRouter("code_search"), specialists={"code_search": specialist})
+    )
+    statuses: list[int] = []
+    workspace = str(tmp_path.resolve())
+    with _running_server(built, lock_timeout=0.05) as server:
+        assert isinstance(server, GateHTTPServer)
+        port = server.server_address[1]
+        start = threading.Barrier(4)
+
+        def call() -> None:
+            start.wait(timeout=2.0)
+            status, _ = _raw_status(port, "POST", "/preflight", None, workspace=workspace)
+            statuses.append(status)
+
+        threads = [threading.Thread(target=call) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5.0)
+    assert len(statuses) == 4
+    assert set(statuses) == {200, 503}
+    assert specialist.peak == 1
+
+
+@contextmanager
+def _peer(reply: bytes) -> Iterator[str]:
+    """Impostor on the daemon port that answers every connection with ``reply``."""
+
+    class _Handler(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            self.request.recv(65536)
+            self.request.sendall(reply)
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_address[1]}"
+        finally:
+            server.shutdown()
+
+
+def _http_reply(status: int, payload: Any) -> bytes:
+    return _raw_reply(status, json.dumps(payload).encode())
+
+
+def _raw_reply(status: int, body: bytes) -> bytes:
+    head = f"HTTP/1.1 {status} X\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+    return head.encode() + body
+
+
+def _decision_payload(**overrides: Any) -> dict[str, Any]:
+    payload = serialize_decision(Gate(_StubRouter()).analyze(Request("hi")))
+    return {**payload, **overrides}
+
+
+def _squashed(text: str) -> str:
+    """Undo repr/JSON escaping differences before looking for a leaked token."""
+    return text.replace("\\n", "").replace("\n", "").replace("\\", "")
+
+
+@pytest.mark.parametrize(
+    ("token", "make_reply"),
+    [
+        (_TOKEN, lambda t: _http_reply(401, {"error": f"Bearer {t}"})),
+        (_TOKEN, lambda t: _http_reply(200, {f"unknown_{t}": 1})),
+        (_TOKEN, lambda t: _http_reply(200, _decision_payload(route=t))),
+        (_TOKEN, lambda t: f"Bearer {t}\r\n\r\n".encode()),
+        (_TOKEN, lambda t: f"HTTP/{t} 200 OK\r\n\r\n".encode()),
+        ("tok\\n0123456789", lambda t: _http_reply(200, {"tok\n0123456789": 1})),
+        ("tok\\n0123456789", lambda t: _http_reply(500, ["tok\n0123456789"])),
+        ("x']", lambda t: _http_reply(500, [["x"]])),
+        ("9021009021", lambda t: _raw_reply(200, f"{t}e999".encode())),
+        ("9021009021", lambda t: _raw_reply(500, f"{t}e999".encode())),
+    ],
+)
+def test_client_never_repeats_peer_text_when_a_token_is_set(make_reply, token):
+    with _peer(make_reply(token)) as url:
+        decision = preflight_via_daemon(Request("hi"), url=url, auth_token=token)
+        assert decision.route == "fallback"
+        assert _squashed(token) not in _squashed(decision.error or "")
+        try:
+            check_health(url=url, auth_token=token)  # a 200 object is returned, not reported
+        except (RuntimeError, ValueError, http.client.HTTPException) as exc:
+            assert _squashed(token) not in _squashed(str(exc))
+
+
+@pytest.mark.parametrize("token", [None, _TOKEN])
+def test_a_header_that_crashes_the_stdlib_parser_is_a_fallback(token):
+    """Python 3.11 and 3.12 raise TypeError on mixed RFC 2231 continuations."""
+    reply = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x; boundary*=a; boundary*0=b\r\n"
+        b"Content-Length: 2\r\nConnection: close\r\n\r\n{}"
+    )
+    with _peer(reply) as url:
+        decision = preflight_via_daemon(Request("hi"), url=url, auth_token=token)
+    assert decision.reason == "daemon_protocol_error"
+
+
+def test_a_token_that_occurs_in_a_healthy_answer_is_accepted():
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    token = "assist"  # noqa: S105 - test fixture
+    with _running_server(built, auth_token=token) as server:
+        decision = preflight_via_daemon(Request("hi"), url=server.endpoint, auth_token=token)
+    assert decision.route == "assist"
+
+
+def test_a_huge_number_from_the_peer_is_a_fallback_not_a_crash():
+    prediction = {
+        "label": "a",
+        "score": 10**400,
+        "margin": 0,
+        "model_version": "v",
+        "scores": {},
+        "has_features": True,
+        "score_kind": "p",
+    }
+    with _peer(_http_reply(200, _decision_payload(prediction=prediction))) as url:
+        decision = preflight_via_daemon(Request("hi"), url=url)
+    assert decision.reason == "daemon_protocol_error"
+
+
+@pytest.mark.parametrize(("token", "expected"), [(None, 400), (_TOKEN, 401)])
+def test_oversized_content_length_digits_get_a_response(token, expected, capsys):
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built, auth_token=token) as server:
+        assert isinstance(server, GateHTTPServer)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=2.0)
+        try:
+            headers = {"Content-Type": "application/json", "Content-Length": "9" * 5000}
+            conn.request("POST", "/preflight", headers=headers)
+            assert conn.getresponse().status in {expected, 413}
+        finally:
+            conn.close()
+    assert "Traceback" not in capsys.readouterr().err
 
 
 def test_daemon_preflight_returns_tool_hint_context(tmp_path, monkeypatch):

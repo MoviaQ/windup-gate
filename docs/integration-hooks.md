@@ -44,6 +44,39 @@ Daemon odrzuca adresy inne niż loopback (`127.0.0.1` / `localhost`), weryfikuje
 `Host` (ochrona przed DNS rebinding) oraz wymaga `Content-Type: application/json` dla
 `POST /preflight` (ochrona przed prostymi żądaniami cross-origin z przeglądarki).
 
+#### Opcjonalny token Bearer (tylko TCP)
+
+Bez tokena każdy lokalny proces może odpytać port. `--auth-token-env` przyjmuje **nazwę**
+zmiennej środowiskowej (nigdy samą wartość); daemon wymaga wtedy nagłówka
+`Authorization: Bearer <token>` dla `/health` i `/preflight`, a bez niego zwraca `401`.
+
+```bash
+export WINDUP_GATE_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+.venv/bin/windup-gate serve --config gate.toml --auth-token-env WINDUP_GATE_TOKEN
+```
+
+```bash
+.venv/bin/windup-gate preflight --url http://127.0.0.1:8765 \
+  --auth-token-env WINDUP_GATE_TOKEN -- "Znajdź błąd w tym kodzie"
+```
+
+Klient (np. hook) musi mieć tę samą zmienną w swoim środowisku. Token to drukowalne ASCII
+bez spacji. Jeśli zmienna jest pusta lub nie istnieje, daemon i klient kończą się kodem `2`;
+błędny token daje po stronie klienta fail-open `fallback` (`daemon_protocol_error`, HTTP 401).
+Gniazdo Unix nie używa tokena — chronią je prawa `0600` i kontrola UID.
+
+**Token nie uwierzytelnia serwera.** Gdy daemon nie działa, inny lokalny użytkownik może zająć
+port i otrzymać token od klienta (a potem użyć go wobec prawdziwego daemona). Na komputerach
+współdzielonych używaj `--socket`.
+
+### Rozgrzewanie (`--warmup`)
+
+`serve --warmup` po rozpoczęciu nasłuchu ładuje w tle skonfigurowanych specjalistów, którzy
+to obsługują (dziś `windup_language`: wagi i jedna próbna inferencja). `/health` odpowiada
+od razu; `/preflight` wysłany w trakcie rozgrzewania czeka na lock i może dostać `503` albo
+przekroczyć timeout klienta (fail-open). Błąd rozgrzewania trafia na `stderr` i nie zatrzymuje
+daemona.
+
 ## 2. Minimalne API HTTP
 
 ### `GET /health`
@@ -166,8 +199,7 @@ Skrypt czyta `CLAUDE_PROJECT_DIR` (w razie braku `$PWD`), `WINDUP_GATE_SOCKET` (
 
 Wskazówka wydajnościowa:
 - Pierwsze wywołanie leniwego specjalisty PyTorch w daemonie (~1 s) może zbliżyć się do
-  timeoutu hooka — po starcie daemona można wysłać jedno rozgrzewające zapytanie na
-  `/preflight`.
+  timeoutu hooka — uruchom daemona z `--warmup`.
 - Bezpośrednie zapytanie `curl --unix-socket "$SOCK_PATH"` omija narzut startu interpretera
   Pythona (~95 ms) i schodzi do ~1–3 ms.
 

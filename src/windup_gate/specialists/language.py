@@ -41,6 +41,10 @@ class WindupLanguageSpecialist:
         self._normalize: Callable[[str], str] = _identity
         self._model_version = ""
 
+    def warmup(self) -> None:
+        """Load the weights and run one inference so the first request is not cold."""
+        self.predict("to")  # two letters: the shortest input predict() accepts
+
     def can_handle(self, request: Request) -> str | None:
         if not request.target_text or not request.target_text.strip():
             return "missing_target_text"

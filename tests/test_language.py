@@ -384,3 +384,17 @@ def test_real_windup_model_if_explicitly_requested():
         assert decision.result is not None
         assert decision.result["language"] == expected
     assert gate.analyze(Request("Jaki to język?", "123 !!!")).route == "fallback"
+
+
+def test_warmup_loads_the_model_and_runs_one_inference(backend):
+    specialist, _, calls, _ = backend
+    specialist.warmup()
+    assert [name for name, _ in calls] == ["load", "predict_details"]
+
+
+def test_warmup_fits_a_model_with_a_short_input_limit(backend):
+    specialist, _, calls, _ = backend
+    specialist._load()
+    specialist._detector.encoding_options["max_length"] = 8
+    specialist.warmup()
+    assert calls[-1][0] == "predict_details"
