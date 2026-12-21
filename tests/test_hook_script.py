@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "examples" / "windup-gate-preflight.sh"
+BASH = shutil.which("bash") or "/bin/bash"
 
 
 @pytest.fixture
@@ -30,7 +32,7 @@ def gate_stub(tmp_path: Path):
 
 def _run_hook(payload: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(HOOK)],
+        [BASH, str(HOOK)],
         input=payload,
         text=True,
         capture_output=True,
@@ -39,57 +41,81 @@ def _run_hook(payload: str, env: dict[str, str]) -> subprocess.CompletedProcess[
     )
 
 
-def test_hook_fails_open_when_home_and_socket_cannot_be_resolved(gate_stub):
+def test_hook_fails_open_when_home_and_socket_cannot_be_resolved(gate_stub, tmp_path):
     stub, record = gate_stub
     env = {
         "PATH": os.environ["PATH"],
         "WINDUP_GATE_BIN": str(stub),
         "RECORD_FILE": str(record),
     }
-    result = _run_hook(json.dumps({"prompt": "hello", "cwd": "/tmp"}), env)
+    result = _run_hook(json.dumps({"prompt": "hello", "cwd": str(tmp_path)}), env)
     assert result.returncode == 0
     assert result.stdout == ""
     assert result.stderr == ""
     assert not record.exists()
 
 
-def test_hook_preserves_trailing_newlines_in_prompt(gate_stub):
+def test_hook_preserves_trailing_newlines_in_prompt(gate_stub, tmp_path):
     stub, record = gate_stub
+    socket = str(tmp_path / "gate.sock")
     env = {
         "PATH": os.environ["PATH"],
-        "HOME": os.environ.get("HOME", "/tmp"),
+        "HOME": str(tmp_path),
         "WINDUP_GATE_BIN": str(stub),
-        "WINDUP_GATE_SOCKET": "/tmp/gate.sock",
+        "WINDUP_GATE_SOCKET": socket,
         "RECORD_FILE": str(record),
     }
     prompt = "hello\n\n"
-    result = _run_hook(json.dumps({"prompt": prompt, "cwd": "/tmp"}), env)
+    result = _run_hook(json.dumps({"prompt": prompt, "cwd": str(tmp_path)}), env)
     assert result.returncode == 0, result.stderr
     args = json.loads(record.read_text(encoding="utf-8"))
     assert args == [
         "preflight",
         "--socket",
-        "/tmp/gate.sock",
+        socket,
         "--timeout",
         "1.5",
         "--include-context-block",
         "--workspace",
-        "/tmp",
+        str(tmp_path),
         "--",
         prompt,
     ]
 
 
-def test_hook_does_not_truncate_nul_containing_prompt(gate_stub):
+def test_hook_uses_xdg_runtime_socket_without_home(gate_stub):
     stub, record = gate_stub
     env = {
         "PATH": os.environ["PATH"],
-        "HOME": os.environ.get("HOME", "/tmp"),
+        "XDG_RUNTIME_DIR": "/run/user/1000",
         "WINDUP_GATE_BIN": str(stub),
-        "WINDUP_GATE_SOCKET": "/tmp/gate.sock",
         "RECORD_FILE": str(record),
     }
-    result = _run_hook(json.dumps({"prompt": "before\u0000after", "cwd": "/tmp"}), env)
+    result = _run_hook(json.dumps({"prompt": "hello\n"}), env)
+    assert result.returncode == 0, result.stderr
+    args = json.loads(record.read_text(encoding="utf-8"))
+    assert args == [
+        "preflight",
+        "--socket",
+        "/run/user/1000/gate.sock",
+        "--timeout",
+        "1.5",
+        "--include-context-block",
+        "--",
+        "hello\n",
+    ]
+
+
+def test_hook_does_not_truncate_nul_containing_prompt(gate_stub, tmp_path):
+    stub, record = gate_stub
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "WINDUP_GATE_BIN": str(stub),
+        "WINDUP_GATE_SOCKET": str(tmp_path / "gate.sock"),
+        "RECORD_FILE": str(record),
+    }
+    result = _run_hook(json.dumps({"prompt": "before\u0000after", "cwd": str(tmp_path)}), env)
     assert result.returncode == 0
     assert result.stdout == ""
     assert result.stderr == ""

@@ -15,7 +15,7 @@ command -v python3 >/dev/null 2>&1 || exit 0
 if [ -n "${WINDUP_GATE_SOCKET:-}" ]; then
   SOCK_PATH="$WINDUP_GATE_SOCKET"
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-  SOCK_PATH="$XDG_RUNTIME_DIR/windup-gate/gate.sock"
+  SOCK_PATH="$XDG_RUNTIME_DIR/gate.sock"
 elif [ -n "${HOME:-}" ]; then
   SOCK_PATH="$HOME/.cache/windup-gate/gate.sock"
 else
