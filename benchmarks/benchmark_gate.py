@@ -135,7 +135,8 @@ def build_report(
         model.predict(text)
         prediction_times.append((time.perf_counter() - start) * 1000)
     language = language_measurements(language_source, language_weights, language_repeats)
-    report = {
+    rss_peak_mb = memory_mb()
+    return {
         "scope": "local intent path; not an LLM cost comparison",
         "model_version": model.metadata.get("model_version"),
         "model_path": str(model_path),
@@ -169,6 +170,9 @@ def build_report(
             "model_load": summary_ms(load_times),
             "intent_prediction": summary_ms(prediction_times),
         },
+        "memory": {
+            "rss_peak_mb_after_benchmark": rss_peak_mb,
+        },
         "language": language,
         "notes": [
             "All text inputs are explicit local constants; the final test split is not used.",
@@ -176,8 +180,6 @@ def build_report(
             "No network is used by this script.",
         ],
     }
-    report["memory"] = {"rss_peak_mb_after_benchmark": memory_mb()}
-    return report
 
 
 def main() -> int:

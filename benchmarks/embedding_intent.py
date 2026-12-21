@@ -79,10 +79,11 @@ def timed_rules(rows: list[Any], repeats: int) -> list[float]:
     return values
 
 
-def rule_metrics(rows: list[Any]) -> dict[str, Any] | None:
-    row_labels = {row.label for row in rows}
-    if frozenset(row_labels) != KEYWORD_RULES_LABELS:
-        return None
+def _rules_supported(rows: list[Any]) -> bool:
+    return frozenset(row.label for row in rows) == KEYWORD_RULES_LABELS
+
+
+def _rule_metrics(rows: list[Any]) -> dict[str, Any]:
     truth = [row.label for row in rows]
     results = [classify(row.text) for row in rows]
     guesses = [result.label for result in results]
@@ -109,6 +110,28 @@ def rule_metrics(rows: list[Any]) -> dict[str, Any] | None:
         "non_other_count": len(non_other),
         "non_other_coverage": len(non_other) / len(rows),
         "non_other_accuracy": correct / len(non_other) if non_other else None,
+    }
+
+
+def rule_metrics(rows: list[Any]) -> dict[str, Any] | None:
+    if not _rules_supported(rows):
+        return None
+    return _rule_metrics(rows)
+
+
+def keyword_rules_report(rows: list[Any], *, repeats: int) -> dict[str, Any] | None:
+    if not _rules_supported(rows):
+        return None
+    prediction_ms = timed_rules(rows, repeats)
+    return {
+        **_rule_metrics(rows),
+        "fit_ms": 0.0,
+        "artifact_bytes": 0,
+        "predict_ms": {
+            "p50": percentile(prediction_ms, 50),
+            "p95": percentile(prediction_ms, 95),
+            "count": len(prediction_ms),
+        },
     }
 
 
@@ -186,8 +209,19 @@ def main() -> int:
     evaluation_texts = [row.text for row in validation_rows]
     tfidf_prediction_ms = timed_predictions(tfidf, evaluation_texts, args.repeats)
     embedding_prediction_ms = timed_predictions(embedding, evaluation_texts, args.repeats)
-    rules = rule_metrics(validation_rows)
-    rule_prediction_ms = timed_rules(validation_rows, args.repeats) if rules is not None else []
+    keyword_rules = keyword_rules_report(validation_rows, repeats=args.repeats)
+    limitations = [
+        "Validation has 50 synthetic examples; differences are noisy.",
+        "Thresholds and coverage use the default Policy only; no tuning in this comparison.",
+        "Embedding model is multilingual but mini-sized; a larger model may differ.",
+        "Encoder is loaded from local cache; no network or download is performed.",
+        "Test split is not evaluated; this is not a final quality claim.",
+        "Rules have no probability scores, so Brier and log loss apply only to model variants.",
+    ]
+    if keyword_rules is None:
+        limitations.append(
+            "keyword_rules is null because the dataset taxonomy differs from the v1 rule labels."
+        )
 
     embedding_dimension = encoder.get_embedding_dimension()
     report = {
@@ -219,20 +253,7 @@ def main() -> int:
                     "count": len(tfidf_prediction_ms),
                 },
             },
-            "keyword_rules": (
-                {
-                    **rules,
-                    "fit_ms": 0.0,
-                    "artifact_bytes": 0,
-                    "predict_ms": {
-                        "p50": percentile(rule_prediction_ms, 50),
-                        "p95": percentile(rule_prediction_ms, 95),
-                        "count": len(rule_prediction_ms),
-                    },
-                }
-                if rules is not None
-                else None
-            ),
+            "keyword_rules": keyword_rules,
             "embedding": {
                 **model_metrics(embedding, validation_rows),
                 "fit_ms": embedding_fit_ms,
@@ -255,14 +276,7 @@ def main() -> int:
             "transformers": None if transformers is None else transformers.__version__,
             "memory_peak_mb_after_benchmark": memory_mb(),
         },
-        "limitations": [
-            "Validation has 50 synthetic examples; differences are noisy.",
-            "Thresholds and coverage use the default Policy only; no tuning in this comparison.",
-            "Embedding model is multilingual but mini-sized; a larger model may differ.",
-            "Encoder is loaded from local cache; no network or download is performed.",
-            "Test split is not evaluated; this is not a final quality claim.",
-            "Rules have no probability scores, so Brier and log loss apply only to model variants.",
-        ],
+        "limitations": limitations,
         "notes": [
             "Predict timing includes one encoder/text or TF-IDF transform per call.",
             "Fit time includes artifact writing for TF-IDF and train encoding for embeddings.",
