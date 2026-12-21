@@ -202,6 +202,28 @@ def test_selector_settings_reject_invalid_values(kwargs, match):
         ToolSelector(tools, **kwargs)
 
 
+@pytest.mark.parametrize(
+    "max_candidates",
+    [0, -1, True, 1.5, float("nan"), float("inf"), "3"],
+)
+def test_selector_select_rejects_invalid_max_candidates(max_candidates):
+    tools = load_catalog(CATALOG)
+    selector = ToolSelector(tools)
+    with pytest.raises(ValueError, match="max_candidates"):
+        selector.select("Przetłumacz ten mail", max_candidates=max_candidates)
+
+
+@pytest.mark.parametrize("k", [0, -1, True, 1.5, float("nan"), float("inf"), "3"])
+def test_selection_evaluators_reject_invalid_k(k):
+    tools = load_catalog(CATALOG)
+    queries = load_queries(DATA / "validation.jsonl", tools, split="validation")
+    selector = ToolSelector(tools)
+    with pytest.raises(ValueError, match="k"):
+        evaluate_selection(selector, queries, k=k)
+    with pytest.raises(ValueError, match="k"):
+        select_threshold(tools, queries, k=k)
+
+
 def test_selector_settings_normalize_threshold_to_float():
     settings = SelectorSettings(threshold=1, max_candidates=2)
     assert settings.threshold == 1.0

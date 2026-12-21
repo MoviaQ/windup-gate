@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -84,6 +85,12 @@ def verify_datasets(root: Path = REPO_ROOT) -> dict[str, dict[str, int]]:
     return summary
 
 
+def _finite_metric(name: str, value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name}={value!r} must be a finite number")
+    return float(value)
+
+
 def check_regression_thresholds(
     report: dict[str, Any],
     *,
@@ -96,24 +103,22 @@ def check_regression_thresholds(
         raise ValueError(
             f"Regression gate must evaluate split='validation', got {report.get('split')!r}"
         )
-    macro_f1 = report["macro_f1"]
-    coverage = report["coverage"]
-    accepted_accuracy = report["accepted_accuracy"]
+    macro_f1 = _finite_metric("macro_f1", report.get("macro_f1"))
+    coverage = _finite_metric("coverage", report.get("coverage"))
+    accepted_accuracy = _finite_metric("accepted_accuracy", report.get("accepted_accuracy"))
     failures: list[str] = []
     if macro_f1 < min_macro_f1:
         failures.append(f"macro_f1={macro_f1:.4f} < {min_macro_f1:.2f}")
     if coverage < min_coverage:
         failures.append(f"coverage={coverage:.4f} < {min_coverage:.2f}")
-    if accepted_accuracy is None or accepted_accuracy < min_accepted_accuracy:
-        failures.append(f"accepted_accuracy={accepted_accuracy!r} < {min_accepted_accuracy:.2f}")
+    if accepted_accuracy < min_accepted_accuracy:
+        failures.append(f"accepted_accuracy={accepted_accuracy:.4f} < {min_accepted_accuracy:.2f}")
     if failures:
         raise ValueError("Curated validation regression gate failed: " + ", ".join(failures))
-    if accepted_accuracy is None:
-        raise ValueError("Curated validation regression gate failed: accepted_accuracy=None")
     return {
-        "macro_f1": float(macro_f1),
-        "coverage": float(coverage),
-        "accepted_accuracy": float(accepted_accuracy),
+        "macro_f1": macro_f1,
+        "coverage": coverage,
+        "accepted_accuracy": accepted_accuracy,
     }
 
 

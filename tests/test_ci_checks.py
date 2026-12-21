@@ -66,6 +66,23 @@ def test_check_regression_thresholds_rejects_test_split_and_regressions():
         ci_checks.check_regression_thresholds({**good, "accepted_accuracy": None})
 
 
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf"), True, None, "0.9"],
+)
+@pytest.mark.parametrize("field", ["macro_f1", "coverage", "accepted_accuracy"])
+def test_check_regression_thresholds_rejects_nonfinite_or_non_numeric_metrics(field, value):
+    ci_checks = _load_ci_checks()
+    good = {
+        "split": "validation",
+        "macro_f1": ci_checks.MIN_CURATED_MACRO_F1,
+        "coverage": ci_checks.MIN_CURATED_COVERAGE,
+        "accepted_accuracy": ci_checks.MIN_CURATED_ACCEPTED_ACCURACY,
+    }
+    with pytest.raises(ValueError, match=field):
+        ci_checks.check_regression_thresholds({**good, field: value})
+
+
 def test_run_regression_gate_passes_on_curated_validation():
     ci_checks = _load_ci_checks()
     metrics = ci_checks.run_regression_gate(ROOT / "data" / "curated")
