@@ -130,13 +130,16 @@ interfejs powinno zaktualizować tę sekcję):
   po nazwach plików i treści w `request.workspace` (`ContextItem(kind="file_slice" | "file_path",
   source="search_code")`). `can_handle()` wymaga istniejącego katalogu `request.workspace`
   (`workspace_required` / `workspace_not_found`); ignoruje `.git`, `.venv`, `node_modules`,
-  `__pycache__`, `data/private/` oraz wrażliwe nazwy (`.env*`, `*.pem`, `*.key` itp.) i symlinki
-  uciekające poza `workspace`. Zwraca krótkie snippety z kontekstem wokół dopasowania
-  (domyślnie ±3 linie, limit znaków na wynik), score jako liczba (1.0 dla dopasowania treści,
-  niższy dla samej nazwy pliku — nie prawdopodobieństwo). Brak trafień → abstynencja
-  `reason="no_code_match"`; pusta zapytanie → `reason="empty_query"`. Snippety są redagowane
-  przez `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.
-  Ustawienia: `max_results`, `max_chars_per_result`, `context_radius_lines`,
+  `__pycache__`, `data/private/` oraz wrażliwe nazwy (`.env*`, `*.pem`, `*.key`, `credentials*.json`,
+  `secrets*.json` itp.) i symlinki uciekające poza `workspace` — filtry współdzielone z
+  `repo_context` przez `specialists/workspace.py`. Zapytanie jest wyodrębniane z `request.text`
+  przez tokenizację (identyfikatory ≥3 znaki, bez stop-wordów PL/EN) albo z
+  `request.extra["query"]` (string lub lista). Zwraca krótkie snippety z kontekstem wokół
+  dopasowania (domyślnie ±3 linie, limit znaków na wynik ≥4), score jako liczba: 2.0 za dopasowanie
+  treści + 0.5 za nazwę na term, 1.0 za samą nazwę — nie prawdopodobieństwo. Brak trafień →
+  abstynencja `reason="no_code_match"`; brak termów do wyszukiwania → `reason="empty_query"`.
+  Snippety są redagowane przez `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.
+  Ustawienia: `max_results`, `max_chars_per_result` (min. 4), `context_radius_lines`,
   `max_file_size_bytes` (wszystkie pozytywne liczby całkowite).
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
@@ -172,7 +175,10 @@ interfejs powinno zaktualizować tę sekcję):
   wymagany, opcjonalnie `threshold` i `max_candidates`) oraz
   `RepoContextSettings(max_depth, max_files, include_git, timeout_sec)` dla `repo_context` i
   `SearchCodeSettings(max_results, max_chars_per_result, context_radius_lines,
-  max_file_size_bytes)` dla `search_code`. Każde ustawienia podają
+  max_file_size_bytes)` dla `search_code` (`max_chars_per_result` ≥ 4). Wspólne filtry
+  bezpieczeństwa workspace (`IGNORED_DIRS`, `SENSITIVE_NAME_PATTERNS`, `is_ignored_relpath`,
+  `is_within_workspace`) znajdują się w `specialists/workspace.py` i są importowane przez
+  `repo_context` oraz `search_code`. Każde ustawienia podają
   `check_files()`, które wywołuje `doctor`. Klucz spoza rodzaju jest odrzucany jako `Unknown keys`;
   sekcja `[specialists.<etykieta>]` musi używać etykiety routera, np. `translate`;
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`

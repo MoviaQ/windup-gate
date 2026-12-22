@@ -5,7 +5,6 @@ It never modifies the workspace and never calls external services. Sensitive fil
 always excluded.
 """
 
-import fnmatch
 import math
 import os
 import shutil
@@ -15,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from windup_gate.specialists.base import SpecialistInputError, SpecialistRuntimeError
+from windup_gate.specialists.workspace import is_ignored_relpath, is_within_workspace
 from windup_gate.types import ContextItem, Request, SpecialistMode, SpecialistOutcome
 
 SOURCE = "repo_context"
@@ -26,38 +26,6 @@ DEFAULT_TIMEOUT_SEC = 2.0
 _MAX_GIT_STATUS_LINES = 30
 _MAX_GIT_DIFF_FILES = 30
 _MAX_GIT_COMMITS = 5
-
-_IGNORED_DIRS = frozenset(
-    {
-        ".git",
-        ".venv",
-        "venv",
-        "node_modules",
-        "__pycache__",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".mypy_cache",
-        ".pyright",
-        "dist",
-        "build",
-        ".tox",
-        ".eggs",
-    }
-)
-_SENSITIVE_NAME_PATTERNS = (
-    ".env",
-    ".env.*",
-    "*.pem",
-    "*.key",
-    "*.p12",
-    "*.pfx",
-    "*.kdbx",
-    "id_rsa*",
-    "id_ed25519*",
-    "credentials.json",
-    "secrets.json",
-    "*.secret",
-)
 
 
 def _require_positive_int(name: str, value: object) -> None:
@@ -101,28 +69,6 @@ class RepoContextSettings:
 DEFAULT_REPO_CONTEXT_SETTINGS = RepoContextSettings()
 
 
-def _is_ignored_relpath(rel_parts: tuple[str, ...]) -> bool:
-    if not rel_parts:
-        return True
-    if any(part in _IGNORED_DIRS for part in rel_parts):
-        return True
-    lowered = tuple(part.lower() for part in rel_parts)
-    # Exclude data/private and everything inside it.
-    for index in range(len(lowered) - 1):
-        if lowered[index] == "data" and lowered[index + 1] == "private":
-            return True
-    name = lowered[-1]
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in _SENSITIVE_NAME_PATTERNS)
-
-
-def _is_within_workspace(candidate: Path, workspace_root: Path) -> bool:
-    try:
-        resolved = candidate.resolve(strict=True)
-    except OSError:
-        return False
-    return resolved == workspace_root or resolved.is_relative_to(workspace_root)
-
-
 def _run_git(
     workspace_root: Path, args: tuple[str, ...], timeout_sec: float
 ) -> subprocess.CompletedProcess[str]:
@@ -156,21 +102,21 @@ def _collect_files_walk(workspace_root: Path, max_depth: int) -> list[str]:
             rel_parts = (*rel_dir.parts, dirname)
             if child.is_symlink():
                 continue
-            if _is_ignored_relpath(rel_parts):
+            if is_ignored_relpath(rel_parts):
                 continue
             if depth + 1 >= max_depth:
                 continue
-            if not _is_within_workspace(child, workspace_root):
+            if not is_within_workspace(child, workspace_root):
                 continue
             kept_dirs.append(dirname)
         dirnames[:] = kept_dirs
 
         for filename in sorted(filenames):
             rel_parts = (*rel_dir.parts, filename)
-            if _is_ignored_relpath(rel_parts):
+            if is_ignored_relpath(rel_parts):
                 continue
             file_path = current / filename
-            if not _is_within_workspace(file_path, workspace_root):
+            if not is_within_workspace(file_path, workspace_root):
                 continue
             found.append(Path(*rel_parts).as_posix())
     return sorted(found)
@@ -199,10 +145,10 @@ def _collect_files_git(
         if rel.is_absolute() or ".." in rel.parts:
             continue
         rel_parts = rel.parts
-        if len(rel_parts) > max_depth or _is_ignored_relpath(rel_parts):
+        if len(rel_parts) > max_depth or is_ignored_relpath(rel_parts):
             continue
         candidate = workspace_root / rel
-        if not _is_within_workspace(candidate, workspace_root):
+        if not is_within_workspace(candidate, workspace_root):
             continue
         posix = rel.as_posix()
         if posix not in seen:
@@ -232,9 +178,9 @@ def _filter_git_status(raw_output: str) -> list[str]:
         if ("R" in status or "C" in status) and index < len(tokens):
             orig_path = tokens[index]
             index += 1
-        if _is_ignored_relpath(Path(path).parts):
+        if is_ignored_relpath(Path(path).parts):
             continue
-        if orig_path is not None and _is_ignored_relpath(Path(orig_path).parts):
+        if orig_path is not None and is_ignored_relpath(Path(orig_path).parts):
             continue
         if orig_path is not None:
             lines.append(f"{status} {orig_path} -> {path}")
@@ -273,7 +219,7 @@ def _collect_git_context(workspace_root: Path, timeout_sec: float) -> tuple[str 
     diff_names = _run_git(workspace_root, ("diff", "--name-only"), timeout_sec)
     if diff_names.returncode == 0 and diff_names.stdout.strip():
         files = diff_names.stdout.strip().splitlines()
-        safe_files = [f for f in files if not _is_ignored_relpath(Path(f).parts)]
+        safe_files = [f for f in files if not is_ignored_relpath(Path(f).parts)]
         if safe_files:
             if len(safe_files) > _MAX_GIT_DIFF_FILES:
                 extra = len(safe_files) - _MAX_GIT_DIFF_FILES

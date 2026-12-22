@@ -34,8 +34,11 @@ def _create_sample_files(root: Path) -> None:
     # Sensitive and ignored files that must never appear in results
     (root / ".env").write_text("API_KEY=sk-1234567890abcdef\n", encoding="utf-8")
     (root / ".env.local").write_text("TOKEN=secretvalue123\n", encoding="utf-8")
+    (root / ".env-prod.txt").write_text("SECRET=anothersecret\n", encoding="utf-8")
     (root / "server.key").write_text("PRIVATE KEY DATA\n", encoding="utf-8")
     (root / "cert.pem").write_text("CERTIFICATE DATA\n", encoding="utf-8")
+    (root / "secrets.prod.json").write_text('{"key": "value"}\n', encoding="utf-8")
+    (root / "credentials.dev.json").write_text('{"user": "pass"}\n', encoding="utf-8")
     (root / "data" / "private").mkdir(parents=True)
     (root / "data" / "private" / "logs.jsonl").write_text(
         '{"text": "secret prompt"}\n', encoding="utf-8"
@@ -131,12 +134,14 @@ def test_search_code_skips_sensitive_and_ignored_files(tmp_path):
     # Search for something that would be in sensitive files
     outcome = specialist.run(Request("API_KEY", workspace=workspace))
 
-    # Should not find anything in .env files
+    # Should not find anything in .env files, secrets, credentials
     for item in outcome.context:
         if item.path:
             assert ".env" not in item.path
             assert ".key" not in item.path
             assert ".pem" not in item.path
+            assert "secrets" not in item.path
+            assert "credentials" not in item.path
             assert "data/private" not in item.path
             assert "node_modules" not in item.path
             assert "__pycache__" not in item.path
@@ -146,6 +151,26 @@ def test_search_code_skips_sensitive_and_ignored_files(tmp_path):
     for item in outcome2.context:
         if item.path:
             assert "node_modules" not in item.path
+
+
+def test_search_code_skips_env_prod_txt_and_secrets_json(tmp_path):
+    """Regression: .env-prod.txt and secrets.prod.json must be excluded (defect 3)."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    _create_sample_files(workspace)
+
+    specialist = SearchCodeSpecialist()
+    # Search for content that exists in sensitive files
+    outcome = specialist.run(Request("anothersecret", workspace=workspace))
+    for item in outcome.context:
+        if item.path:
+            assert ".env-prod.txt" not in item.path
+
+    outcome2 = specialist.run(Request("secretvalue", workspace=workspace))
+    for item in outcome2.context:
+        if item.path:
+            assert "secrets.prod.json" not in item.path
+            assert "credentials.dev.json" not in item.path
 
 
 def test_search_code_skips_escaping_symlinks(tmp_path):
@@ -191,6 +216,28 @@ def test_search_code_respects_max_results(tmp_path):
 
     assert outcome.accepted is True
     assert len(outcome.context) <= 3
+
+
+def test_search_code_content_match_ranked_higher_than_name_match(tmp_path):
+    """Regression: content matches (score 2.0) must rank above name-only matches (defect 1)."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    # Many files with "query" in the name but not in content
+    for i in range(10):
+        (workspace / f"a_query_{i}.py").write_text(f"x = {i}\n", encoding="utf-8")
+    # One file with "query" in the content
+    (workspace / "z_real.py").write_text("# query here\ndef real_func(): pass\n", encoding="utf-8")
+
+    specialist = SearchCodeSpecialist(SearchCodeSettings(max_results=5))
+    outcome = specialist.run(Request("query", workspace=workspace))
+
+    assert outcome.accepted is True
+    # z_real.py has content match (score 2.0) and should be ranked first
+    first = outcome.context[0]
+    assert first.path == "z_real.py"
+    first_score = first.score if first.score is not None else 0.0
+    assert first_score >= 2.0
+    assert first.kind == "file_slice"
 
 
 def test_search_code_respects_max_chars_per_result(tmp_path):
@@ -252,6 +299,40 @@ def test_search_code_through_gate_and_budget_enforcement(tmp_path):
     assert over_budget.reason == "context_budget_exceeded"
 
 
+def test_search_code_natural_language_prompt_through_gate(tmp_path):
+    """Regression: natural language prompt should extract search terms (defect 4)."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "calc.py").write_text(
+        "def calculate_sum(a, b):\n    return a + b\n", encoding="utf-8"
+    )
+
+    gate = Gate(_StubRouter(), specialists={"code_help": SearchCodeSpecialist()})
+    # Natural Polish prompt — should extract "calculate_sum" as a search term
+    decision = gate.analyze(Request("gdzie jest calculate_sum?", workspace=workspace))
+    assert decision.route == "enrich"
+    assert decision.handler == "search_code"
+    assert len(decision.context) >= 1
+    found_calc = any("calc.py" in item.path for item in decision.context if item.path)
+    assert found_calc
+
+
+def test_search_code_extra_query_override(tmp_path):
+    """request.extra['query'] should override text tokenization."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "target.py").write_text("def special_function(): pass\n", encoding="utf-8")
+    (workspace / "other.py").write_text("x = 1\n", encoding="utf-8")
+
+    specialist = SearchCodeSpecialist()
+    outcome = specialist.run(
+        Request("ignore this text", workspace=workspace, extra={"query": "special_function"})
+    )
+    assert outcome.accepted is True
+    found = any("target.py" in item.path for item in outcome.context if item.path)
+    assert found
+
+
 def test_search_code_empty_query_abstains(tmp_path):
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -259,6 +340,20 @@ def test_search_code_empty_query_abstains(tmp_path):
 
     specialist = SearchCodeSpecialist()
     outcome = specialist.run(Request("   ", workspace=workspace))
+
+    assert outcome.accepted is False
+    assert outcome.reason == "empty_query"
+
+
+def test_search_code_stop_words_only_abstains(tmp_path):
+    """Query with only stop words and short tokens should abstain with empty_query."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    _create_sample_files(workspace)
+
+    specialist = SearchCodeSpecialist()
+    # "gdzie", "jest", "ten", "to", "a", "i" — all stop words or too short
+    outcome = specialist.run(Request("gdzie jest ten to a i", workspace=workspace))
 
     assert outcome.accepted is False
     assert outcome.reason == "empty_query"
@@ -287,7 +382,10 @@ def test_search_code_skips_binary_files(tmp_path):
         ({"max_results": 0}, "max_results"),
         ({"max_results": True}, "max_results"),
         ({"max_chars_per_result": 0}, "max_chars_per_result"),
-        ({"max_chars_per_result": False}, "max_chars_per_result"),
+        ({"max_chars_per_result": True}, "max_chars_per_result"),
+        ({"max_chars_per_result": 1}, "max_chars_per_result"),
+        ({"max_chars_per_result": 2}, "max_chars_per_result"),
+        ({"max_chars_per_result": 3}, "max_chars_per_result"),
         ({"context_radius_lines": 0}, "context_radius_lines"),
         ({"context_radius_lines": -1}, "context_radius_lines"),
         ({"max_file_size_bytes": 0}, "max_file_size_bytes"),
@@ -313,4 +411,24 @@ def test_search_code_max_file_size_limit(tmp_path):
     for item in outcome.context:
         if item.path:
             score = item.score if item.score is not None else 0.0
-            assert "large.py" not in item.path or score < 1.0
+            assert "large.py" not in item.path or score < 2.0
+
+
+def test_search_code_truncation_with_min_limit(tmp_path):
+    """Regression: max_chars_per_result=4 should truncate safely (defect 2)."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    long_line = "a" * 100 + " query_target " + "b" * 100
+    (workspace / "long.py").write_text(long_line + "\n", encoding="utf-8")
+
+    specialist = SearchCodeSpecialist(
+        SearchCodeSettings(max_chars_per_result=4, context_radius_lines=1)
+    )
+    outcome = specialist.run(Request("query_target", workspace=workspace))
+
+    assert outcome.accepted is True
+    for item in outcome.context:
+        if item.content:
+            # Should be truncated to at most 4 chars (1 char + "...")
+            assert len(item.content) <= 4
+            assert item.content.endswith("...")

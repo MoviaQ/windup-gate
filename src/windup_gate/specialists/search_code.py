@@ -3,56 +3,31 @@
 It never modifies the workspace and never calls external services. Sensitive files
 (``.env*``, private keys, ``data/private/``) and symlinks escaping the workspace are
 always excluded. Returned snippets are redacted for common secret patterns.
+
+The search query is extracted from ``request.text`` by tokenizing it into
+identifier-like terms (or taken from ``request.extra["query"]`` if provided),
+so natural-language prompts like "gdzie jest calculate_sum?" work.
 """
 
-import fnmatch
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from windup_gate.specialists.base import SpecialistInputError
+from windup_gate.specialists.workspace import is_ignored_relpath, is_within_workspace
 from windup_gate.telemetry import redact_text
 from windup_gate.types import ContextItem, Request, SpecialistMode, SpecialistOutcome
 
 SOURCE = "search_code"
-MODEL_VERSION = "search-code-v1"
+MODEL_VERSION = "search-code-v2"
 DEFAULT_MAX_RESULTS = 5
 DEFAULT_MAX_CHARS_PER_RESULT = 500
 DEFAULT_CONTEXT_RADIUS_LINES = 3
 DEFAULT_MAX_FILE_SIZE_BYTES = 100_000
+MIN_CHARS_PER_RESULT = 4  # Minimum to allow safe truncation with ellipsis
 
-_IGNORED_DIRS = frozenset(
-    {
-        ".git",
-        ".venv",
-        "venv",
-        "node_modules",
-        "__pycache__",
-        ".pytest_cache",
-        ".ruff_cache",
-        ".mypy_cache",
-        ".pyright",
-        "dist",
-        "build",
-        ".tox",
-        ".eggs",
-    }
-)
-_SENSITIVE_NAME_PATTERNS = (
-    ".env",
-    ".env.*",
-    "*.pem",
-    "*.key",
-    "*.p12",
-    "*.pfx",
-    "*.kdbx",
-    "id_rsa*",
-    "id_ed25519*",
-    "credentials.json",
-    "secrets.json",
-    "*.secret",
-)
 # File extensions that are safe to read as text (skip binary files)
 _TEXT_EXTENSIONS = frozenset(
     {
@@ -103,10 +78,261 @@ _TEXT_EXTENSIONS = frozenset(
     }
 )
 
+# Common Polish and English stop words to filter out of search queries
+_STOP_WORDS = frozenset(
+    {
+        # Polish
+        "a",
+        "i",
+        "w",
+        "z",
+        "o",
+        "u",
+        "na",
+        "do",
+        "po",
+        "za",
+        "od",
+        "przy",
+        "przez",
+        "dla",
+        "bez",
+        "pod",
+        "nad",
+        "między",
+        "przed",
+        "oraz",
+        "lub",
+        "albo",
+        "że",
+        "który",
+        "która",
+        "które",
+        "którzy",
+        "ten",
+        "ta",
+        "to",
+        "te",
+        "ci",
+        "swoj",
+        "swój",
+        "swoja",
+        "swoje",
+        "mój",
+        "moje",
+        "moja",
+        "twój",
+        "twoje",
+        "twoja",
+        "jego",
+        "jej",
+        "ich",
+        "nasz",
+        "nasze",
+        "nasza",
+        "wasz",
+        "wasze",
+        "wasza",
+        "gdzie",
+        "kiedy",
+        "jak",
+        "dlaczego",
+        "co",
+        "kto",
+        "czy",
+        "nie",
+        "tak",
+        "jest",
+        "są",
+        "był",
+        "była",
+        "było",
+        "byli",
+        "będzie",
+        "będą",
+        "będę",
+        "będziesz",
+        "mamy",
+        "macie",
+        "mają",
+        "można",
+        "należy",
+        "trzeba",
+        "chcieć",
+        "chcę",
+        "chcesz",
+        "chce",
+        "chcemy",
+        "chcecie",
+        "chcą",
+        "musieć",
+        "muszę",
+        "musisz",
+        "musi",
+        "musimy",
+        "musicie",
+        "muszą",
+        "pomoż",
+        "pomóc",
+        "pomogę",
+        "proszę",
+        "dziękuję",
+        "dzięki",
+        "hej",
+        "cześć",
+        "witaj",
+        "siema",
+        # English
+        "an",
+        "the",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+        "have",
+        "has",
+        "had",
+        "does",
+        "did",
+        "will",
+        "would",
+        "could",
+        "should",
+        "may",
+        "might",
+        "must",
+        "shall",
+        "can",
+        "of",
+        "in",
+        "for",
+        "with",
+        "on",
+        "at",
+        "by",
+        "from",
+        "as",
+        "into",
+        "through",
+        "during",
+        "before",
+        "after",
+        "above",
+        "below",
+        "up",
+        "down",
+        "out",
+        "off",
+        "over",
+        "under",
+        "again",
+        "further",
+        "then",
+        "once",
+        "here",
+        "there",
+        "when",
+        "where",
+        "why",
+        "how",
+        "all",
+        "each",
+        "few",
+        "more",
+        "most",
+        "other",
+        "some",
+        "such",
+        "no",
+        "nor",
+        "not",
+        "only",
+        "own",
+        "same",
+        "so",
+        "than",
+        "too",
+        "very",
+        "just",
+        "now",
+        "find",
+        "show",
+        "get",
+        "give",
+        "make",
+        "use",
+        "help",
+        "please",
+        "me",
+        "my",
+        "we",
+        "our",
+        "you",
+        "your",
+        "he",
+        "she",
+        "it",
+        "they",
+        "their",
+        "this",
+        "that",
+        "these",
+        "those",
+        "what",
+        "which",
+        "who",
+        "whom",
+    }
+)
+
+# Pattern to extract identifier-like tokens (words with letters, digits, underscore)
+_TOKEN_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
 
 def _require_positive_int(name: str, value: object) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{name} must be a positive integer")
+
+
+def _extract_search_terms(request: Request) -> list[str]:
+    """Extract search terms from the request.
+
+    If ``request.extra["query"]`` is provided (a string or list of strings),
+    use those directly. Otherwise, tokenize ``request.text`` into
+    identifier-like terms, filtering out stop words and very short tokens.
+    """
+    extra_query = request.extra.get("query")
+    if extra_query is not None:
+        if isinstance(extra_query, str):
+            terms = [extra_query.strip()]
+        elif isinstance(extra_query, (list, tuple)):
+            terms = [str(t).strip() for t in extra_query if str(t).strip()]
+        else:
+            terms = []
+        if terms:
+            return terms
+
+    text = request.text
+    if not text.strip():
+        return []
+
+    raw_tokens = _TOKEN_PATTERN.findall(text)
+    terms: list[str] = []
+    seen: set[str] = set()
+    for token in raw_tokens:
+        lower = token.lower()
+        if len(token) < 3:
+            continue
+        if lower in _STOP_WORDS:
+            continue
+        if lower in seen:
+            continue
+        seen.add(lower)
+        terms.append(token)
+    return terms
 
 
 @dataclass(frozen=True)
@@ -121,6 +347,11 @@ class SearchCodeSettings:
     def __post_init__(self) -> None:
         _require_positive_int("max_results", self.max_results)
         _require_positive_int("max_chars_per_result", self.max_chars_per_result)
+        if self.max_chars_per_result < MIN_CHARS_PER_RESULT:
+            raise ValueError(
+                f"max_chars_per_result must be >= {MIN_CHARS_PER_RESULT} "
+                f"to allow safe truncation, got {self.max_chars_per_result}"
+            )
         _require_positive_int("context_radius_lines", self.context_radius_lines)
         _require_positive_int("max_file_size_bytes", self.max_file_size_bytes)
 
@@ -130,28 +361,6 @@ class SearchCodeSettings:
 
 
 DEFAULT_SEARCH_CODE_SETTINGS = SearchCodeSettings()
-
-
-def _is_ignored_relpath(rel_parts: tuple[str, ...]) -> bool:
-    if not rel_parts:
-        return True
-    if any(part in _IGNORED_DIRS for part in rel_parts):
-        return True
-    lowered = tuple(part.lower() for part in rel_parts)
-    # Exclude data/private and everything inside it.
-    for index in range(len(lowered) - 1):
-        if lowered[index] == "data" and lowered[index + 1] == "private":
-            return True
-    name = lowered[-1]
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in _SENSITIVE_NAME_PATTERNS)
-
-
-def _is_within_workspace(candidate: Path, workspace_root: Path) -> bool:
-    try:
-        resolved = candidate.resolve(strict=True)
-    except OSError:
-        return False
-    return resolved == workspace_root or resolved.is_relative_to(workspace_root)
 
 
 def _is_text_file(file_path: Path) -> bool:
@@ -171,14 +380,14 @@ def _read_file_snippet(
     workspace_root: Path,
     query_lower: str,
     settings: SearchCodeSettings,
-) -> tuple[str, int, int, float] | None:
-    """Read a file and return (snippet, start_line, end_line, score) or None.
+) -> tuple[str, int, int] | None:
+    """Read a file and return (snippet, start_line, end_line) or None.
 
-    Returns a snippet around the first match of query_lower in the file content,
-    or None if the query is not found in the content.
+    Returns a snippet around the first match of query_lower in the file content.
+    Returns None if the query is not found in the content.
     """
     try:
-        if not _is_within_workspace(file_path, workspace_root):
+        if not is_within_workspace(file_path, workspace_root):
             return None
         if not file_path.is_file():
             return None
@@ -203,10 +412,7 @@ def _read_file_snippet(
             break
 
     if match_line_idx < 0:
-        # Query not found in content — return None (caller handles name-only matches)
         return None
-
-    score = 1.0  # Full score for content match
 
     # Calculate context window
     radius = settings.context_radius_lines
@@ -219,15 +425,16 @@ def _read_file_snippet(
     # Redact secrets from the snippet
     snippet = redact_text(snippet, redact_secrets=True, redact_paths=False)
 
-    # Truncate if still too long
+    # Truncate if still too long (safe: max_chars_per_result >= MIN_CHARS_PER_RESULT)
     if len(snippet) > settings.max_chars_per_result:
-        snippet = snippet[: settings.max_chars_per_result - 3] + "..."
+        keep = settings.max_chars_per_result - 3
+        snippet = snippet[:keep] + "..."
 
-    return (snippet, start_line + 1, end_line + 1, score)
+    return (snippet, start_line + 1, end_line + 1)
 
 
 def _score_file_name(file_name: str, query_lower: str) -> float:
-    """Score a file name match against the query."""
+    """Score a file name match against a single query term."""
     name_lower = file_name.lower()
     if query_lower == name_lower:
         return 1.0
@@ -271,8 +478,8 @@ class SearchCodeSpecialist:
         if not workspace_root.is_dir():
             raise SpecialistInputError("workspace_not_found")
 
-        query = request.text.strip()
-        if not query:
+        terms = _extract_search_terms(request)
+        if not terms:
             return SpecialistOutcome(
                 specialist=self.name,
                 mode=self.mode,
@@ -281,10 +488,11 @@ class SearchCodeSpecialist:
                 model_version=MODEL_VERSION,
                 latency_ms=(time.perf_counter() - start) * 1000,
             )
-        query_lower = query.lower()
+        terms_lower = [t.lower() for t in terms]
 
+        # Collect all results: (score, rel_path, snippet, start_line, end_line)
+        # Score = number of matching terms (content=2.0, name=1.0 per term)
         results: list[tuple[float, str, str, int, int]] = []
-        # Each entry: (score, rel_path, snippet, start_line, end_line)
 
         for dirpath, dirnames, filenames in os.walk(workspace_root, followlinks=False):
             current = Path(dirpath)
@@ -297,42 +505,66 @@ class SearchCodeSpecialist:
                 rel_parts = (*rel_dir.parts, dirname)
                 if child.is_symlink():
                     continue
-                if _is_ignored_relpath(rel_parts):
+                if is_ignored_relpath(rel_parts):
                     continue
-                if not _is_within_workspace(child, workspace_root):
+                if not is_within_workspace(child, workspace_root):
                     continue
                 kept_dirs.append(dirname)
             dirnames[:] = kept_dirs
 
             for filename in sorted(filenames):
                 rel_parts = (*rel_dir.parts, filename)
-                if _is_ignored_relpath(rel_parts):
+                if is_ignored_relpath(rel_parts):
                     continue
                 file_path = current / filename
-                if not _is_within_workspace(file_path, workspace_root):
+                if not is_within_workspace(file_path, workspace_root):
                     continue
 
                 rel_path = Path(*rel_parts).as_posix()
 
-                # Score file name match
-                name_score = _score_file_name(filename, query_lower)
+                # Score this file against all search terms
+                total_score = 0.0
+                best_snippet: str | None = None
+                best_start = 0
+                best_end = 0
+                content_matched_terms: set[int] = set()
+                name_matched_terms: set[int] = set()
 
-                # Try to read content and find matches
-                snippet_result = _read_file_snippet(
-                    file_path, workspace_root, query_lower, self.settings
-                )
+                for term_idx, term_lower in enumerate(terms_lower):
+                    # Check content match
+                    snippet_result = _read_file_snippet(
+                        file_path, workspace_root, term_lower, self.settings
+                    )
+                    if snippet_result is not None:
+                        snippet, start_line, end_line = snippet_result
+                        content_matched_terms.add(term_idx)
+                        # Keep the first content-match snippet as the representative
+                        if best_snippet is None:
+                            best_snippet = snippet
+                            best_start = start_line
+                            best_end = end_line
+                    else:
+                        # Check name match
+                        name_score = _score_file_name(filename, term_lower)
+                        if name_score > 0:
+                            name_matched_terms.add(term_idx)
 
-                if snippet_result is not None:
-                    snippet, start_line, end_line, content_score = snippet_result
-                    # Content matched — use content score (1.0)
-                    results.append((content_score, rel_path, snippet, start_line, end_line))
-                elif name_score > 0:
-                    # File name matched but content didn't — include as file_path
-                    results.append((name_score, rel_path, "", 0, 0))
+                # Compute combined score
+                if content_matched_terms:
+                    # Content matches are worth more: 2.0 per term
+                    total_score = len(content_matched_terms) * 2.0
+                    # Bonus for name matches on top of content matches
+                    total_score += len(name_matched_terms) * 0.5
+                elif name_matched_terms:
+                    # Name-only matches: 1.0 per term
+                    total_score = len(name_matched_terms) * 1.0
 
-                # Early exit if we have enough results
-                if len(results) >= self.settings.max_results * 2:
-                    break
+                if total_score > 0:
+                    if best_snippet is not None:
+                        results.append((total_score, rel_path, best_snippet, best_start, best_end))
+                    else:
+                        # Name-only match: include as file_path
+                        results.append((total_score, rel_path, "", 0, 0))
 
         if not results:
             return SpecialistOutcome(
@@ -344,8 +576,8 @@ class SearchCodeSpecialist:
                 latency_ms=(time.perf_counter() - start) * 1000,
             )
 
-        # Sort by score (descending) and take top results
-        results.sort(key=lambda x: x[0], reverse=True)
+        # Sort by score (descending), then by path for determinism
+        results.sort(key=lambda x: (-x[0], x[1]))
         top_results = results[: self.settings.max_results]
 
         items: list[ContextItem] = []
