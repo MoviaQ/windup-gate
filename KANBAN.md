@@ -20,47 +20,55 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 Brak.
 
+## Aktualny kierunek (pivot 2026-12-22)
+
+Zatrzymujemy szlifowanie obudowy (daemon, walidacje brzegowe, kolejne paczki bugów)
+i skupiamy się wyłącznie na dwóch rzeczach, które nadają projektowi sens:
+
+1. **Prawdziwe dane** — własne prompty i realne zadania koderskie zamiast samych
+   danych syntetycznych (`data/curated/`).
+2. **Użyteczni specjaliści `enrich`** — deterministyczne, lokalne narzędzia z
+   [katalogu specjalistów](docs/research/07-specialist-catalog.md) (`repo_context`,
+   `search_code`, `select_tests`, `localize_error`, docelowo `anna-grep`), które
+   realnie zdejmują pracę z dużego LLM.
+
 ## Gotowe do wzięcia
 
-Zadania Fazy v2.1 (**1 zadanie = 1 PR**, nie wymagają gotowego `anna-grep`). Przed
-startem uwzględnij otwarte, niezlączone jeszcze gałęzie względem `main`:
-`refactor/evaluation-cleanup` (`origin/pr-8`, oparte na `chore/server-strict-json-helper`)
-oraz `origin/ci/strict-checks-and-workflow` (`origin/pr-9`).
+Kolejność priorytetów (**1 zadanie = 1 PR**). Nie wymagają gotowego `anna-grep`.
 
-### 🟢 Łatwe
+### Tor 1: Prawdziwe dane
 
-| ID | Zadanie (1 PR) | Trudność | Warunek startu |
+| ID | Zadanie | Trudność | Kto / warunek startu |
 |---|---|---|---|
-
-### 🟡 Średnie
-
-| ID | Zadanie (1 PR) | Trudność | Warunek startu |
-|---|---|---|---|
+| WG-045 | [Zebranie pierwszej próbki realnych promptów w `data/private/logs.jsonl`](docs/tasks.md#wg-045--zebranie-pierwszej-próbki-realnych-promptów) | 🟢 Łatwe | Maciej (włączenie `--telemetry-log` w codziennym użyciu; bez zmian w kodzie) |
 | WG-029 | [Przegląd `data/curated/` przez człowieka, ewentualny `curated-v2` i zamrożona ocena `test`](docs/tasks.md#wg-029--przegląd-datacurated-przez-człowieka-ewentualny-curated-v2-i-zamrożona-ocena-test) | 🟡 Średnie | Wymaga decyzji Macieja w [docs/data-review.md](docs/data-review.md) (12 pytań) |
-| WG-030 | [Specjalista `repo_context` (`repo_map` + `git_context`) i redakcja sekretów w `context_block`](docs/tasks.md#wg-030--specjalista-repo_context-repo_map--git_context-i-redakcja-sekretów-w-context_block) | 🟡 Średnie | WG-017, WG-019 gotowe — można brać od razu |
-| WG-033 | CLI nie wywraca się (`UnicodeEncodeError`) na niesparowanym surogacie w tekście od daemona (znalezione w przeglądzie WG-028) | 🟢 Łatwe | Można brać od razu |
+| WG-031 | [Pętla realnych danych `user-real-v1`: audyt redakcji, grupowanie i raport driftu](docs/tasks.md#wg-031--pętla-realnych-danych-user-real-v1-audyt-redakcji-grupowanie-i-raport-driftu) | 🔴 Trudne | Kod gotowy do startu; raport driftu czeka na WG-045 |
 
-### 🔴 Trudne
+### Tor 2: Specjaliści `enrich` (P0/P1 z katalogu)
 
 | ID | Zadanie (1 PR) | Trudność | Warunek startu |
 |---|---|---|---|
-| WG-031 | [Pętla realnych danych `user-real-v1`: audyt redakcji, grupowanie i raport driftu](docs/tasks.md#wg-031--pętla-realnych-danych-user-real-v1-audyt-redakcji-grupowanie-i-raport-driftu) | 🔴 Trudne | Kod gotowy do startu po WG-021; raport driftu wymaga zebrania prywatnych logów w `data/private/` przez Macieja |
-| WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | 🔴 Trudne | Po WG-026 i WG-030 (stabilny zestaw lokalnych specjalistów `enrich`) |
+| WG-047 | [Specjalista `search_code` (`mode="enrich"`): lokalne szukanie plików i snippetów](docs/tasks.md#wg-047--specjalista-search_code-modeenrich) | 🟡 Średnie | Można brać od razu (lekki most przed `anna-grep`) |
+| WG-048 | [Specjalista `select_tests` (`mode="enrich"`): dobór testów dla zmienionych plików](docs/tasks.md#wg-048--specjalista-select_tests-modeenrich) | 🟡 Średnie | Można brać od razu |
+| WG-049 | [Specjalista `localize_error` (`mode="enrich"`): parsowanie stack trace i wskazanie linii w repo](docs/tasks.md#wg-049--specjalista-localize_error-modeenrich) | 🟢 Łatwe | Można brać od razu |
+| WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | 🔴 Trudne | Po WG-030 i co najmniej jednym z WG-047–WG-049 |
 
 ## Backlog
 
 | ID | Zadanie | Trudność | Warunek startu / status |
 |---|---|---|---|
-| WG-022 | [Integracja adaptera `anna-grep` (`mode="enrich"`)](docs/tasks.md#wg-022--integracja-adaptera-anna-grep-modeenrich) | 🟡 Średnie | Czeka na WG-017, WG-019 oraz stabilne API/CLI projektu `anna-grep` (w rozwoju) |
-| WG-023 | [Benchmark end-to-end: duży LLM z Gate (`anna-grep`) vs bez Gate](docs/tasks.md#wg-023--benchmark-end-to-end-duży-llm-z-gate-anna-grep-vs-bez-gate) | 🔴 Trudne | Czeka na WG-021 i WG-022 |
-| WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | 🟡 Średnie+ | **Wstrzymane** na rzecz przebudowy v2. [Propozycja](docs/wg-014-multilabel-proposal.md) zachowana; wrócimy, gdy realne logi z WG-021 pokażą potrzebę uruchamiania wielu specjalistów na jednym prompcie |
+| WG-022 | [Integracja adaptera `anna-grep` (`mode="enrich"`)](docs/tasks.md#wg-022--integracja-adaptera-anna-grep-modeenrich) | 🟡 Średnie | Czeka na stabilne API/CLI projektu `anna-grep` (w rozwoju) |
+| WG-023 | [Benchmark end-to-end: duży LLM z Gate vs bez Gate](docs/tasks.md#wg-023--benchmark-end-to-end-duży-llm-z-gate-anna-grep-vs-bez-gate) | 🔴 Trudne | Czeka na WG-046 oraz co najmniej jednego specjalistę z Toru 2 (nie musi czekać na `anna-grep`) |
+| WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | 🟡 Średnie+ | **Wstrzymane**. [Propozycja](docs/wg-014-multilabel-proposal.md) zachowana; wrócimy, gdy realne logi z WG-045 pokażą potrzebę uruchamiania wielu specjalistów na jednym prompcie |
 
-## Błędy z GitHub issues
+## Niższy priorytet (obudowa i bugi z GitHub issues)
 
-Otwarte zgłoszenia z etykietą `bug` (stan na 2026-12-21) pogrupowane w paczki po jednym PR, od najwyższej trudności. Kody WG-034–WG-044 nadano paczkom.
+Zostawione na liście, ale **wstrzymane jako główny tor pracy** — nie blokują zbierania
+prawdziwych danych ani budowy specjalistów `enrich`.
 
 | ID | Paczka (1 PR) | Zgłoszenia | Trudność | Pliki |
 |---|---|---|---|---|
+| WG-033 | CLI nie wywraca się (`UnicodeEncodeError`) na niesparowanym surogacie od daemona | WG-028 review | 🟢 Łatwe | `cli.py` |
 | WG-034 | Telemetria: bezpieczeństwo zapisu, redakcja i eksport logów | [#16](https://github.com/MoviaQ/windup-gate/issues/16), [#17](https://github.com/MoviaQ/windup-gate/issues/17), [#18](https://github.com/MoviaQ/windup-gate/issues/18), [#19](https://github.com/MoviaQ/windup-gate/issues/19), [#20](https://github.com/MoviaQ/windup-gate/issues/20) | 🔴 Trudne | `telemetry.py` |
 | WG-035 | Gate: dokładny budżet kontekstu i bezpieczna granica błędów specjalistów | [#32](https://github.com/MoviaQ/windup-gate/issues/32), [#35](https://github.com/MoviaQ/windup-gate/issues/35) | 🔴 Trudne | `policy.py`, `gate.py`, `types.py` |
 | WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix | [#21](https://github.com/MoviaQ/windup-gate/issues/21), [#22](https://github.com/MoviaQ/windup-gate/issues/22), [#23](https://github.com/MoviaQ/windup-gate/issues/23), [#33](https://github.com/MoviaQ/windup-gate/issues/33) | 🟡 Średnie | `server.py`, `types.py`, `cli.py` |
@@ -70,11 +78,13 @@ Otwarte zgłoszenia z etykietą `bug` (stan na 2026-12-21) pogrupowane w paczki 
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
+| WG-030 | Specjalista `repo_context` (`repo_map` + `git_context`) i redakcja sekretów w `context_block` | Antigravity | Dodano `src/windup_gate/specialists/repo_context.py` (`RepoContextSpecialist`, `RepoContextSettings`, `mode="enrich"`, read-only mapa plików + opcjonalny `git status`/`log`/`diff --name-only`, filtrowanie `.git`/`.venv`/`node_modules`/`__pycache__`/`data/private/`/`.env*`/`*.pem`/`*.key` i symlinków spoza `workspace`, timeout `git` → `SpecialistRuntimeError`, brak `git` → mapa z notatką). Zarejestrowano `repo_context` w `SPECIALIST_KINDS` w `config.py`. W `cli.py` `format_context_block(decision, redact_secrets=True)` domyślnie maskuje wzorce sekretów przez `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`. Zaktualizowano `docs/opencode-handoff.md`. Testy w `tests/test_repo_context.py` i `tests/test_config.py`. Sprawdzenia: `pytest tests/test_repo_context.py tests/test_config.py tests/test_tool_hints.py tests/test_doctor.py` → 89 passed (1.54s); pełny `pytest --cov=windup_gate` przed drobną poprawką lint → 452 passed, 1 skipped, pokrycie 89.19% (`repo_context.py` 92%), 31 failed wyłącznie w `tests/test_server.py`/`tests/test_hook_script.py` przez blokadę gniazd w sandboxie; `ruff check src tests` OK; `ruff format --check src tests` OK; `pyright` 0 błędów; `uv build --offline` OK. Pomiar na tym repo: 248 plików (9306 znaków raw) → `repo_map` 3959 znaków, razem z `git_context` 4764 znaki (2 pozycje kontekstu; to liczba znaków, nie oszczędność tokenów LLM). Ograniczenia: `tests/test_server.py` i `tests/test_hook_script.py` nieuruchomione poza sandboxem; brak testu z rzeczywistym LLM; nie otwierano zbioru `test`. |
 | WG-037 | Specjaliści: błędy uszkodzonych artefaktów i ścisła walidacja metadanych ([#34](https://github.com/MoviaQ/windup-gate/issues/34), [#36](https://github.com/MoviaQ/windup-gate/issues/36)) | Antigravity | Gałąź `fix/wg-037-specialist-artifact-validation` (draft PR). Wspólna stała `ARTIFACT_LOAD_ERRORS` w `specialists/base.py` (dodane `IndexError`, `EOFError`, `OverflowError`, `pickle.UnpicklingError`, `struct.error`, `zlib.error`, `zipfile.BadZipFile`) używana przez `intent.py`, `embeddings.py` i `language.py` (z zachowaniem wcześniejszego `except ImportError` w `language.py`). Ścisła walidacja metadanych w `intent.py` i `embeddings.py`: niepuste `model_version` po `strip()`, dokładny `score_kind` (`uncalibrated_probability` dla schema 1 z zachowaniem domyślnego dla starych artefaktów bez pola, `sigmoid_calibrated_probability` dla schema 2, `embedding_logreg_probability` dla embeddingów). Testy w `test_pipeline.py`, `test_calibration.py`, `test_embeddings.py`, `test_language.py`. Sprawdzenia: 153 passed, 1 skipped (testy specjalistów), `ruff check`, `ruff format --check`, `pyright`, `uv build` OK; pełny pytest wcześniej 466 passed, 1 skipped (93,95% pokrycia), 3 błędy w `tests/test_hook_script.py` związane ze spacją w lokalnej ścieżce `Wind-Up Systems` w shebangu fixture'a (niezwiązane z WG-037). Ograniczenia: końcowy `test` nie był oceniany; nie uruchamiano prawdziwych wag `windup-language-recog`. |
 | WG-026 | Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie | Claude Code | Gałąź `feat/wg-026-tool-hints` (draft PR). Nowy `specialists/tool_hints.py` (`ToolHintsSpecialist`: leniwe wczytanie katalogu, `ContextItem(kind="tool_hint", source="tool_hints")`, abstynencja `no_matching_tool`, błędy katalogu → `SpecialistRuntimeError`), `config.py` z rodzajem `tool_hints` (`catalog` wymagany i względny do `gate.toml`, `threshold`, `max_candidates`, klucze sprawdzane per rodzaj), budżet `Policy` liczy `content + source + path` (`context_item_chars`). Testy w `tests/test_tool_hints.py` (specjalista, konfiguracja, budżet, `Gate` + `format_context_block`, CLI `preflight --config`, daemon `POST /preflight` tylko na `127.0.0.1`). Po przeglądzie (OpenCode, `deffe43`): jeden rejestr `SPECIALIST_KINDS` z typowanymi `LanguageSettings`/`ToolHintsSettings`, `tools.SelectorSettings` jako jedyna walidacja progów, `read_catalog` z hashem, `doctor` sprawdza plik katalogu. Sprawdzenia: 302 passed, 1 skipped (pokrycie 93%), `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ręcznie z `models/intent-calibrated.joblib` i `data/tool_catalog/catalog.json`: „Przetłumacz ten mail na angielski” → `enrich` z podpowiedzią `translate_text`; „Wiadomość na angielski proszę” → `fallback` `no_matching_tool`; `max_context_chars = 20` → `fallback` `context_budget_exceeded`. Ograniczenia: `score` to liczba dopasowanych słów kluczowych, nie prawdopodobieństwo; końcowy `test` nie był oceniany. |
 | WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | PR #14. Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Zmiana poza listą z karty: `specialists/base.py` i `language.py` (protokół i `warmup()`). Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. Ograniczenia: warmup z prawdziwymi wagami `model.npz` przeszedł (bezpośrednio na specjaliście, 883 ms na zimno), latencja przez daemona niezmierzona; z tokenem komunikaty błędów nie cytują odpowiedzi peera, ale poprawna odpowiedź obcego procesu jest przyjmowana (użyj `--socket` na współdzielonej maszynie). |
 | WG-027 | Warstwa routingu: `KeywordRuleRouter` i `HybridRouter` | Claude Code | [PR #13](https://github.com/MoviaQ/windup-gate/pull/13), gałąź `feat/wg-027-router`. `router.py`, `[router].kind` w `config.py`, [raport](reports/hybrid-router-validation.md) na walidacji curated. po scaleniu z `main`: 327 testów OK, 1 pominięty, pokrycie 92,9%; Ruff, Pyright, `uv build`, `scripts/ci_checks.py all` OK. Ograniczenia: dane syntetyczne, reguły strojone na walidacji; `test` nieoceniany. |
 | WG-038 | Baseline regułowy: negacja z interpunkcją i konflikt „tłumacz + rzeczownik” ([#38](https://github.com/MoviaQ/windup-gate/issues/38), [#41](https://github.com/MoviaQ/windup-gate/issues/41)) | Antigravity | Gałąź `fix/wg-038-baseline-rules` (worktree `../windup-gate-wg038`, PR #55). `text.py`: `previous_token()` używa `re.compile(r"(\w+)\W*$")`, aby negacja nie znikała przez interpunkcję między markerem a dopasowaniem. `baselines.py` (`keyword-rules-v4`): aktywna intencja `translate`/`summarize` nie konfliktuje z rzeczownikowymi regułami `code_help` (`code_noun`, `error`, `exception`, `tests`, `language`); `code_help.tests` rozdzielone na nominalną i `code_help.tests_action`, a `program\w*` zawężone do form rzeczownikowych z osobną regułą `code_help.program_action`. Testy regresji w `tests/test_baselines.py`. Na `data/curated/validation.jsonl`: 43/50 (86%) → 45/50 (90%), w tym `curated-translate-12-0` i `curated-translate-12-1`. Ograniczenia: walidacja jest syntetyczna; końcowy `test` nieoceniany. |
+| WG-046 | Zbiór 80 realnych zadań koderskich do oceny `enrich` (rozszerzony eval set) | Antigravity | Utworzono `data/eval_enrich/tasks.jsonl` (80 zadań: po 20 dla `search`, `tests`, `error`, `overview`; 28 easy / 32 medium / 20 hard; 59 unikalnych plików docelowych, 17 plików testowych, 49 zweryfikowanych zakresów linii, średnio 26 276,7 znaków na pełne oczekiwane pliki), `data/eval_enrich/README.md`, `benchmarks/eval_enrich.py` (walidacja schematu/plików/linii + `recall@k`, `hit@k`, `MRR`, rozmiar kontekstu vs całe pliki i czas) oraz `tests/test_eval_enrich.py`. Ograniczenia: jedno małe repo Python (`windup-gate`); nie jest to benchmark end-to-end na LLM (WG-023) ani prywatne logi (WG-045); tracebacki w `error` są realistycznie odtworzone z realnych linii kodu. |
 
 ## Gotowe
 

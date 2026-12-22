@@ -816,3 +816,143 @@ lub minimalny protokół JSON-RPC stdio).
 **Odbiór:** testy integracyjne rundy `initialize` / `tools/list` / `tools/call` (sukces,
 złe argumenty, nieznane narzędzie, błąd specjalisty, budżet znaków, brak wycieku na stdout),
 udokumentowany przykładowy wpis konfiguracji MCP klienta oraz zielone sprawdzenia z `AGENTS.md`.
+
+---
+
+# Faza v2.2 — prawdziwe dane i specjaliści `enrich`
+
+Kierunek z 2026-12-22: zamiast dalszego szlifowania obudowy (daemon, walidacje brzegowe),
+budujemy dwie rzeczy decydujące o sensie projektu: **realne dane** oraz **deterministycznych,
+read-only specjalistów `mode="enrich"`** z [katalogu specjalistów](research/07-specialist-catalog.md).
+
+## WG-045 — zebranie pierwszej próbki realnych promptów
+
+**Poziom:** 🟢 Łatwe. **Właściciel:** Maciej (bez zmian w kodzie).
+
+**Po co:** wszystkie obecne modele i raporty opierają się wyłącznie na syntetycznych zdaniach.
+Nawet 30–50 prawdziwych promptów z codziennej pracy wystarczy, żeby zobaczyć, co realnie
+wpisujesz i jakie intencje/specjaliści mają sens.
+
+**Zależność:** WG-020, WG-021 (ukończone).
+
+**Kroki:**
+
+1. Uruchom lokalnego daemona lub `preflight` z `--telemetry-log data/private/logs.jsonl`.
+2. Używaj normalnie przez kilka dni, aż uzbiera się co najmniej 30–50 wpisów.
+3. Sprawdź, że `data/private/` pozostaje ignorowane przez Git (`git status`).
+4. Nie kopiuj surowych logów do raportów ani do `data/curated/`.
+
+**Odbiór:** co najmniej 30 realnych wpisów w `data/private/logs.jsonl` (lokalnie, poza Gitem),
+gotowych do podsumowania i etykietowania w WG-031.
+
+## WG-046 — zbiór 20–30 realnych zadań koderskich do oceny `enrich`
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** pozwala uczciwie mierzyć, czy specjaliści `enrich` (`repo_context`, `search_code`,
+`select_tests`, `localize_error`, a później `anna-grep`) naprawdę znajdują właściwe pliki
+i testy oraz zwracają mniejszy kontekst niż czytanie całego repozytorium.
+
+**Zależność:** brak (można zacząć od razu na repo `windup-gate`).
+
+**Pliki:** `data/eval_enrich/` (nowy: `tasks.jsonl`, `README.md`), ewentualny prosty skrypt
+walidujący `benchmarks/eval_enrich.py`.
+
+**Wymagania:**
+
+1. 20–30 prawdziwych pytań/zadań dotyczących konkretnego repozytorium (np. „gdzie liczony jest
+   budżet kontekstu?”, „które testy uruchomić po zmianie `policy.py`?”, przykładowy traceback).
+2. Dla każdego zadania jawne pole `expected_files` (lub `expected_tests` / `expected_lines`)
+   i typ zadania (`search`, `tests`, `error`, `overview`).
+3. Prosta miara porównawcza: recall@k, rozmiar zwróconego kontekstu w znakach vs całe pliki
+   oraz czas wykonania.
+
+**Odbiór:** walidowalny zbiór 20–30 zadań z `expected_files` na prawdziwym kodzie oraz
+powtarzalny skrypt pomiarowy (bez udawania, że wynik na jednym repo jest uniwersalny).
+
+## WG-047 — specjalista `search_code` (`mode="enrich"`)
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** najbardziej podstawowe narzędzie P0 z katalogu specjalistów — znajduje trafne pliki
+i krótkie snippety w `request.workspace` lokalnie i deterministycznie, bez czekania na
+`anna-grep` (WG-022).
+
+**Zależność:** WG-017, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/specialists/search_code.py` (nowy), `src/windup_gate/config.py`,
+`tests/test_search_code.py` (nowy), `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Read-only specjalista `SearchCodeSpecialist` (`mode="enrich"`):
+   - wymaga istniejącego `request.workspace`,
+   - używa lokalnego wyszukiwania po nazwach plików i treści (z respektem dla ignorowanych
+     katalogów `.git`, `.venv`, `node_modules`, `__pycache__`, `data/private/` oraz plików
+     `.env*`, `*.pem`, `*.key`),
+   - zwraca krótkie `ContextItem(kind="file_slice", path=..., content=..., score=...)`
+     w limicie znaków i liczby wyników.
+2. Brak trafień zwraca jawną abstynencję (`accepted=False`, `reason="no_code_match"`).
+3. Ochrona przed symlinkami uciekającymi poza `workspace` (fail-closed) oraz redakcja sekretów
+   w snippetach.
+4. Rejestracja w `SPECIALIST_FACTORIES` w `config.py` pod rodzajem `"search_code"`.
+
+**Odbiór:** testy na tymczasowym repo (trafienie po nazwie i treści, brak trafień, pominięcie
+`.env`/`.git`/`data/private/`, symlink poza `workspace`, budżet `Policy`), zielone sprawdzenia
+z `AGENTS.md`.
+
+## WG-048 — specjalista `select_tests` (`mode="enrich"`)
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** pozwala wskazać dużemu LLM (albo użytkownikowi) dokładnie te pliki testowe, które
+dotyczą zmienionego kodu, zamiast odpalać całą paczkę testów.
+
+**Zależność:** WG-017, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/specialists/select_tests.py` (nowy), `src/windup_gate/config.py`,
+`tests/test_select_tests.py` (nowy), `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Read-only specjalista `SelectTestsSpecialist` (`mode="enrich"`):
+   - na podstawie zmienionych plików (`git diff --name-only` albo jawnej listy w `request.extra`)
+     mapuje moduły źródłowe na odpowiadające im pliki testowe (konwencja nazw + proste
+     wyszukiwanie importów bez uruchamiania testów),
+   - zwraca `ContextItem(kind="file_path", ...)` z krótkim uzasadnieniem dopasowania.
+2. Brak zmian lub brak powiązanych testów zwraca jawną abstynencję (`accepted=False`).
+3. Brak wykonywania kodu testowego i brak mutacji repozytorium; `subprocess.run(..., shell=False, timeout=...)`.
+4. Rejestracja w `SPECIALIST_FACTORIES` w `config.py` pod rodzajem `"select_tests"`.
+
+**Odbiór:** testy na tymczasowym repo (dopasowanie po nazwie i po imporcie, brak zmian, brak
+testów, timeout Gita), zielone sprawdzenia z `AGENTS.md`.
+
+## WG-049 — specjalista `localize_error` (`mode="enrich"`)
+
+**Poziom:** 🟢 Łatwe. **Rozmiar:** 1 PR.
+
+**Po co:** przy pytaniach z wklejonym błędem/stack trace'em Pythona oszczędza LLM czytanie
+plików po omacku — od razu wyciąga lokalne ramki z `request.workspace` i krótkie snippety
+wokół wskazanych linii.
+
+**Zależność:** WG-017, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/specialists/localize_error.py` (nowy), `src/windup_gate/config.py`,
+`tests/test_localize_error.py` (nowy), `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Read-only specjalista `LocalizeErrorSpecialist` (`mode="enrich"`):
+   - wykrywa ramki stack trace'a Pythona (`File "...", line N, in ...`) w `request.text` lub
+     `request.target_text`,
+   - odfiltrowuje ścieżki spoza `request.workspace` (np. stdlib / `site-packages`, fail-closed
+     dla symlinków),
+   - zwraca krótkie `ContextItem(kind="file_slice", ...)` (np. ±5 linii wokół błędu) z numerami
+     linii i nazwą wyjątku.
+2. Brak stack trace'a albo brak lokalnych ramek zwraca jawną abstynencję (`accepted=False`).
+3. Pomija wrażliwe pliki (`.env*`, `*.pem`, `*.key`, `data/private/`) i nie modyfikuje repo.
+4. Rejestracja w `SPECIALIST_FACTORIES` w `config.py` pod rodzajem `"localize_error"`.
+
+**Odbiór:** testy na tymczasowym repo (poprawny traceback z ramką w repo i w stdlib, brak
+tracebacka, uciekający symlink, nieistniejący plik/linia poza zakresem), zielone sprawdzenia
+z `AGENTS.md`.
