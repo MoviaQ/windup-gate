@@ -13,6 +13,7 @@ and a new directory; do not edit the committed JSONL in place.
 import argparse
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -451,8 +452,27 @@ def build_dataset(output: Path = OUTPUT, *, force: bool = False) -> CuratedManif
         (staging / "manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-        for name in (*(f"{split}.jsonl" for split in SPLITS), "manifest.json"):
-            (staging / name).replace(output / name)
+        names = (*(f"{split}.jsonl" for split in SPLITS), "manifest.json")
+        backup = staging / "backup"
+        backup.mkdir()
+        backed_up: set[str] = set()
+        replaced: list[str] = []
+        try:
+            for name in names:
+                target = output / name
+                if target.is_file() or target.is_symlink():
+                    shutil.copy2(target, backup / name, follow_symlinks=False)
+                    backed_up.add(name)
+                (staging / name).replace(target)
+                replaced.append(name)
+        except BaseException:
+            for name in reversed(replaced):
+                target = output / name
+                if name in backed_up:
+                    (backup / name).replace(target)
+                else:
+                    target.unlink(missing_ok=True)
+            raise
     return manifest
 
 

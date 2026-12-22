@@ -114,3 +114,24 @@ def test_curated_build_cli_reports_oserror_and_valueerror_with_exit_2(
     captured = capsys.readouterr()
     assert code == 2
     assert "error: broken dataset" in captured.err
+
+
+def test_curated_build_rolls_back_when_replace_fails(tmp_path):
+    build = _load_module("curated_build_rollback", ROOT / "data" / "curated" / "build.py")
+    build.build_dataset(tmp_path)
+    untouched_names = ("train.jsonl", "test.jsonl", "manifest.json")
+    before = {name: (tmp_path / name).read_bytes() for name in untouched_names}
+    # Put a custom byte marker in train.jsonl so rollback is distinguishable from re-writing.
+    marker = b'{"marker": "original"}\n'
+    (tmp_path / "train.jsonl").write_bytes(marker)
+    before["train.jsonl"] = marker
+
+    (tmp_path / "validation.jsonl").unlink()
+    (tmp_path / "validation.jsonl").mkdir()
+
+    with pytest.raises(OSError):
+        build.build_dataset(tmp_path, force=True)
+
+    after = {name: (tmp_path / name).read_bytes() for name in untouched_names}
+    assert after == before
+    assert (tmp_path / "validation.jsonl").is_dir()
