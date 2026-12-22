@@ -114,6 +114,17 @@ interfejs powinno zaktualizować tę sekcję):
   `SpecialistRuntimeError("Cannot load tool catalog ...")` (w `Gate`: `fallback`
   `specialist_unavailable`). `model_version` to `tool-catalog-sha256-<hash pliku>`. Nigdy nie
   uruchamia narzędzia.
+- `RepoContextSpecialist(settings=RepoContextSettings())`
+  (`specialists/repo_context.py`, `name="repo_context"`, `mode="enrich"`): read-only mapa
+  plików repo (`ContextItem(kind="file_path", source="repo_context")`) oraz opcjonalny krótki
+  kontekst Git (`status --short --branch`, ostatnie 5 commitów, `diff --name-only` jako
+  `ContextItem(kind="note", source="repo_context")`). `can_handle()` wymaga istniejącego
+  katalogu `request.workspace` (`workspace_required` / `workspace_not_found`); ignoruje `.git`,
+  `.venv`, `node_modules`, `__pycache__`, `data/private/` oraz wrażliwe nazwy (`.env*`, `*.pem`,
+  `*.key` itp.) i symlinki uciekające poza `workspace`. Brak `git` zwraca mapę z notatką;
+  timeout `git` zgłasza `SpecialistRuntimeError`. `format_context_block(decision,
+  redact_secrets=True)` w `cli.py` domyślnie maskuje wzorce sekretów przez
+  `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`

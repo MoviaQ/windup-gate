@@ -331,3 +331,41 @@ def test_build_rejects_settings_of_another_kind(tmp_path):
     )
     with pytest.raises(ConfigError, match="requires 'catalog'"):
         mismatched.build_specialists()
+
+
+def test_config_repo_context_defaults_and_overrides(tmp_path):
+    from windup_gate.specialists.repo_context import RepoContextSettings, RepoContextSpecialist
+
+    cfg = _specialist_toml(tmp_path, 'kind = "repo_context"')
+    built = load_config(cfg).build_specialists()["translate"]
+    assert isinstance(built, RepoContextSpecialist)
+    assert built.settings == RepoContextSettings()
+
+    custom = _specialist_toml(
+        tmp_path,
+        'kind = "repo_context"\n'
+        "max_depth = 2\n"
+        "max_files = 50\n"
+        "include_git = false\n"
+        "timeout_sec = 1.5",
+    )
+    built_custom = load_config(custom).build_specialists()["translate"]
+    assert isinstance(built_custom, RepoContextSpecialist)
+    assert built_custom.settings == RepoContextSettings(
+        max_depth=2, max_files=50, include_git=False, timeout_sec=1.5
+    )
+
+
+@pytest.mark.parametrize(
+    "body,match",
+    [
+        ('kind = "repo_context"\nmax_depth = 0', "max_depth"),
+        ('kind = "repo_context"\nmax_files = true', "max_files"),
+        ('kind = "repo_context"\ninclude_git = "yes"', "include_git"),
+        ('kind = "repo_context"\ntimeout_sec = -1', "timeout_sec"),
+        ('kind = "repo_context"\ncatalog = "c.json"', "Unknown keys"),
+    ],
+)
+def test_config_rejects_invalid_repo_context_settings(tmp_path, body, match):
+    with pytest.raises(ConfigError, match=match):
+        load_config(_specialist_toml(tmp_path, body))

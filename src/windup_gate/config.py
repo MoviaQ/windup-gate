@@ -14,6 +14,7 @@ from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.router import HybridRouter, KeywordRuleRouter
 from windup_gate.specialists.base import LocalSpecialist
+from windup_gate.specialists.repo_context import RepoContextSettings
 from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings, read_catalog
 from windup_gate.types import Router, RouterKind
 
@@ -72,7 +73,7 @@ class ToolHintsSettings:
         return ((True, f"Tool catalog valid: {self.catalog} ({len(tools)} tools)"),)
 
 
-SpecialistSettings = LanguageSettings | ToolHintsSettings
+SpecialistSettings = LanguageSettings | ToolHintsSettings | RepoContextSettings
 
 
 @dataclass(frozen=True)
@@ -143,12 +144,42 @@ def _build_tool_hints(spec: SpecialistConfig) -> LocalSpecialist:
     return ToolHintsSpecialist(settings.catalog, settings.selector)
 
 
+def _parse_repo_context(
+    section: str, table: Mapping[str, Any], base_dir: Path
+) -> RepoContextSettings:
+    del base_dir
+    try:
+        return RepoContextSettings(
+            **{
+                key: table[key]
+                for key in ("max_depth", "max_files", "include_git", "timeout_sec")
+                if key in table
+            }
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{section}: {exc}") from exc
+
+
+def _build_repo_context(spec: SpecialistConfig) -> LocalSpecialist:
+    settings = spec.settings
+    if not isinstance(settings, RepoContextSettings):
+        raise ConfigError(f"[specialists.{spec.label}] has invalid repo_context settings")
+    from windup_gate.specialists.repo_context import RepoContextSpecialist
+
+    return RepoContextSpecialist(settings)
+
+
 SPECIALIST_KINDS: dict[str, SpecialistKind] = {
     "windup_language": SpecialistKind(
         frozenset({"model"}), _parse_windup_language, _build_windup_language
     ),
     "tool_hints": SpecialistKind(
         frozenset({"catalog", "threshold", "max_candidates"}), _parse_tool_hints, _build_tool_hints
+    ),
+    "repo_context": SpecialistKind(
+        frozenset({"max_depth", "max_files", "include_git", "timeout_sec"}),
+        _parse_repo_context,
+        _build_repo_context,
     ),
 }
 
