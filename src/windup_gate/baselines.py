@@ -12,8 +12,19 @@ from typing import Literal
 from windup_gate.text import NEGATION_MARKERS, normalized_text, previous_token
 from windup_gate.types import LEGACY_V1_LABELS
 
-RULES_VERSION = "keyword-rules-v3"
+RULES_VERSION = "keyword-rules-v4"
 KEYWORD_RULES_LABELS = frozenset(LEGACY_V1_LABELS)
+
+_OBJECT_CONTEXT_LABELS = frozenset({"translate", "summarize"})
+_CODE_HELP_OBJECT_RULES = frozenset(
+    {
+        "code_help.code_noun",
+        "code_help.error",
+        "code_help.exception",
+        "code_help.tests",
+        "code_help.language",
+    }
+)
 
 RuleReason = Literal["single_intent", "no_match", "negated_match", "conflict", "unknown_label"]
 
@@ -99,7 +110,8 @@ RULES: tuple[KeywordRule, ...] = (
         _words(
             r"kod(?:u|zie|em|owi|y|ów|ow|ach|ami|om)?",
             r"kodowan\w*",
-            r"program\w*",
+            r"program(?:u|owi|em|ie|y|ów|ow|ach|ami|om)?",
+            r"programowan\w*",
             r"funkcj\w*",
             r"implementacj\w*",
             r"pętl\w*",
@@ -127,9 +139,14 @@ RULES: tuple[KeywordRule, ...] = (
         "code_help.tests",
         "code_help",
         _words(
-            r"test(?:u|em|owi|y|ów|ow|ach|ami|om|ow\w*|uj\w*)?",
+            r"test(?:u|em|owi|y|ów|ow|ach|ami|om)?",
+            r"testowan\w*",
             r"te[sś]cie",
         ),
+    ),
+    KeywordRule("code_help.tests_action", "code_help", _words(r"testuj\w*", r"testow(?!an)\w*")),
+    KeywordRule(
+        "code_help.program_action", "code_help", _words(r"programuj\w*", r"programow(?!an)\w*")
     ),
     KeywordRule(
         "code_help.language",
@@ -179,9 +196,23 @@ def classify(text: str) -> RuleResult:
     if not matches:
         return RuleResult(label="other", matches=matches, reason="no_match")
 
-    labels = {match.label for match in matches if not match.negated}
-    if not labels:
+    active = [match for match in matches if not match.negated]
+    if not active:
         return RuleResult(label="other", matches=matches, reason="negated_match")
+
+    labels = {match.label for match in active}
+    # Nouns like "kod" or "błędu" name what to translate/summarize, not a second task.
+    if (
+        len(labels) == 2
+        and "code_help" in labels
+        and bool(labels & _OBJECT_CONTEXT_LABELS)
+        and all(
+            match.rule_id in _CODE_HELP_OBJECT_RULES
+            for match in active
+            if match.label == "code_help"
+        )
+    ):
+        labels.discard("code_help")
     if len(labels) > 1:
         return RuleResult(label="other", matches=matches, reason="conflict")
 
