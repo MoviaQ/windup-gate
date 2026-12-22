@@ -15,6 +15,7 @@ from windup_gate.policy import Policy
 from windup_gate.router import HybridRouter, KeywordRuleRouter
 from windup_gate.specialists.base import LocalSpecialist
 from windup_gate.specialists.repo_context import RepoContextSettings
+from windup_gate.specialists.search_code import SearchCodeSettings
 from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings, read_catalog
 from windup_gate.types import Router, RouterKind
 
@@ -73,7 +74,7 @@ class ToolHintsSettings:
         return ((True, f"Tool catalog valid: {self.catalog} ({len(tools)} tools)"),)
 
 
-SpecialistSettings = LanguageSettings | ToolHintsSettings | RepoContextSettings
+SpecialistSettings = LanguageSettings | ToolHintsSettings | RepoContextSettings | SearchCodeSettings
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,36 @@ def _build_repo_context(spec: SpecialistConfig) -> LocalSpecialist:
     return RepoContextSpecialist(settings)
 
 
+def _parse_search_code(
+    section: str, table: Mapping[str, Any], base_dir: Path
+) -> SearchCodeSettings:
+    del base_dir
+    try:
+        return SearchCodeSettings(
+            **{
+                key: table[key]
+                for key in (
+                    "max_results",
+                    "max_chars_per_result",
+                    "context_radius_lines",
+                    "max_file_size_bytes",
+                )
+                if key in table
+            }
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{section}: {exc}") from exc
+
+
+def _build_search_code(spec: SpecialistConfig) -> LocalSpecialist:
+    settings = spec.settings
+    if not isinstance(settings, SearchCodeSettings):
+        raise ConfigError(f"[specialists.{spec.label}] has invalid search_code settings")
+    from windup_gate.specialists.search_code import SearchCodeSpecialist
+
+    return SearchCodeSpecialist(settings)
+
+
 SPECIALIST_KINDS: dict[str, SpecialistKind] = {
     "windup_language": SpecialistKind(
         frozenset({"model"}), _parse_windup_language, _build_windup_language
@@ -180,6 +211,13 @@ SPECIALIST_KINDS: dict[str, SpecialistKind] = {
         frozenset({"max_depth", "max_files", "include_git", "timeout_sec"}),
         _parse_repo_context,
         _build_repo_context,
+    ),
+    "search_code": SpecialistKind(
+        frozenset(
+            {"max_results", "max_chars_per_result", "context_radius_lines", "max_file_size_bytes"}
+        ),
+        _parse_search_code,
+        _build_search_code,
     ),
 }
 
