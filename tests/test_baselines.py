@@ -24,7 +24,7 @@ def test_single_intents_return_one_label(text, label):
 
 def test_result_has_rules_version_and_taxonomy_label():
     result = classify("Przetłumacz ten list")
-    assert result.rules_version == RULES_VERSION
+    assert result.rules_version == RULES_VERSION == "keyword-rules-v4"
     assert result.label in KEYWORD_RULES_LABELS
 
 
@@ -83,7 +83,9 @@ def test_punctuation_without_negation_keeps_match():
         ("Przetłumacz opis błędu na polski", "translate"),
         ("Zrób polskie tłumaczenie opisu błędu", "translate"),
         ("Przetłumacz kod na angielski", "translate"),
+        ("Przetłumacz opis testu", "translate"),
         ("Streść opis błędu", "summarize"),
+        ("Streść wyniki testów", "summarize"),
         ("Przetłumacz ten kod, ale nie naprawiaj błędu", "translate"),
     ],
 )
@@ -98,6 +100,7 @@ def test_task_verb_with_code_help_object_noun_is_not_a_conflict(text, label):
     [
         "Przetłumacz kod i napraw błąd",
         "Przetłumacz i testuj ten kod",
+        "Przetłumacz ten tekst i programuj",
     ],
 )
 def test_task_verb_with_code_help_action_stays_a_conflict(text):

@@ -12,7 +12,7 @@ from typing import Literal
 from windup_gate.text import NEGATION_MARKERS, normalized_text, previous_token
 from windup_gate.types import LEGACY_V1_LABELS
 
-RULES_VERSION = "keyword-rules-v3"
+RULES_VERSION = "keyword-rules-v4"
 KEYWORD_RULES_LABELS = frozenset(LEGACY_V1_LABELS)
 
 _OBJECT_CONTEXT_LABELS = frozenset({"translate", "summarize"})
@@ -21,6 +21,7 @@ _CODE_HELP_OBJECT_RULES = frozenset(
         "code_help.code_noun",
         "code_help.error",
         "code_help.exception",
+        "code_help.tests",
         "code_help.language",
     }
 )
@@ -109,7 +110,7 @@ RULES: tuple[KeywordRule, ...] = (
         _words(
             r"kod(?:u|zie|em|owi|y|ów|ow|ach|ami|om)?",
             r"kodowan\w*",
-            r"program\w*",
+            r"program(?:u|owi|em|ie|y|ów|ow|ach|ami|om)?",
             r"funkcj\w*",
             r"implementacj\w*",
             r"pętl\w*",
@@ -137,10 +138,12 @@ RULES: tuple[KeywordRule, ...] = (
         "code_help.tests",
         "code_help",
         _words(
-            r"test(?:u|em|owi|y|ów|ow|ach|ami|om|ow\w*|uj\w*)?",
+            r"test(?:u|em|owi|y|ów|ow|ach|ami|om)?",
             r"te[sś]cie",
         ),
     ),
+    KeywordRule("code_help.tests_action", "code_help", _words(r"testuj\w*", r"testow\w*")),
+    KeywordRule("code_help.program_action", "code_help", _words(r"programuj\w*", r"programow\w*")),
     KeywordRule(
         "code_help.language",
         "code_help",
