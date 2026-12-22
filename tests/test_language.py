@@ -236,7 +236,17 @@ def test_dependency_error_is_explicit(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "failure", [ValueError("incompatible checkpoint"), RuntimeError("bad weights")]
+    "failure",
+    [
+        ValueError("incompatible checkpoint"),
+        RuntimeError("bad weights"),
+        __import__("zipfile").BadZipFile("File is not a zip file"),
+        __import__("struct").error("unpack requires a buffer"),
+        __import__("zlib").error("incomplete stream"),
+        IndexError("truncated"),
+        EOFError("unexpected EOF"),
+        OverflowError("too large"),
+    ],
 )
 def test_checkpoint_load_failure_becomes_explained_fallback(backend, monkeypatch, failure):
     specialist, _, _, modules = backend

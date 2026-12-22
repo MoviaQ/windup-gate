@@ -1,8 +1,27 @@
 """Protocol and shared exceptions for local execution and enrichment specialists."""
 
+import pickle
+import struct
+import zipfile
+import zlib
 from typing import Protocol, runtime_checkable
 
 from windup_gate.types import Request, SpecialistMode, SpecialistOutcome
+
+ARTIFACT_LOAD_ERRORS: tuple[type[Exception], ...] = (
+    OSError,
+    ValueError,
+    EOFError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    IndexError,
+    OverflowError,
+    pickle.UnpicklingError,
+    struct.error,
+    zlib.error,
+    zipfile.BadZipFile,
+)
 
 
 class SpecialistError(ValueError):
