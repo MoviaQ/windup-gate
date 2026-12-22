@@ -1,12 +1,13 @@
 """Shared text normalization and adjacent-token utilities."""
 
+import re
 import unicodedata
 
 # Only adjacent markers count. This handles "nie tłumacz" and "zamiast
 # tłumaczenia"; it does not model Polish negation in general.
 NEGATION_MARKERS = frozenset({"nie", "zamiast", "bez"})
 
-_PUNCTUATION = ".,;:!?()[]{}\"'„”…—\u2013-"
+_PREVIOUS_WORD = re.compile(r"(\w+)\W*$")
 
 
 def normalized_text(text: str) -> str:
@@ -14,7 +15,5 @@ def normalized_text(text: str) -> str:
 
 
 def previous_token(text: str, start: int) -> str:
-    prefix = text[:start].rstrip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip(_PUNCTUATION)
+    match = _PREVIOUS_WORD.search(text[:start])
+    return match.group(1) if match else ""
