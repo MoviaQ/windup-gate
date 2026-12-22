@@ -77,9 +77,6 @@ jobs:
           - os: ubuntu-latest
             python-version: "3.13"
             coverage: true
-          - os: macos-latest
-            python-version: "3.13"
-            coverage: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
