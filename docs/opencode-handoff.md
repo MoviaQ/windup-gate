@@ -125,6 +125,19 @@ interfejs powinno zaktualizować tę sekcję):
   timeout `git` zgłasza `SpecialistRuntimeError`. `format_context_block(decision,
   redact_secrets=True)` w `cli.py` domyślnie maskuje wzorce sekretów przez
   `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.
+- `SearchCodeSpecialist(settings=SearchCodeSettings())`
+  (`specialists/search_code.py`, `name="search_code"`, `mode="enrich"`): read-only wyszukiwanie
+  po nazwach plików i treści w `request.workspace` (`ContextItem(kind="file_slice" | "file_path",
+  source="search_code")`). `can_handle()` wymaga istniejącego katalogu `request.workspace`
+  (`workspace_required` / `workspace_not_found`); ignoruje `.git`, `.venv`, `node_modules`,
+  `__pycache__`, `data/private/` oraz wrażliwe nazwy (`.env*`, `*.pem`, `*.key` itp.) i symlinki
+  uciekające poza `workspace`. Zwraca krótkie snippety z kontekstem wokół dopasowania
+  (domyślnie ±3 linie, limit znaków na wynik), score jako liczba (1.0 dla dopasowania treści,
+  niższy dla samej nazwy pliku — nie prawdopodobieństwo). Brak trafień → abstynencja
+  `reason="no_code_match"`; pusta zapytanie → `reason="empty_query"`. Snippety są redagowane
+  przez `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.
+  Ustawienia: `max_results`, `max_chars_per_result`, `context_radius_lines`,
+  `max_file_size_bytes` (wszystkie pozytywne liczby całkowite).
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
@@ -154,9 +167,12 @@ interfejs powinno zaktualizować tę sekcję):
   względem katalogu `gate.toml`, ścisła walidacja sekcji/kluczy, jeden rejestr
   `SPECIALIST_KINDS: dict[str, SpecialistKind(keys, parse, build)]`; `SpecialistConfig(label, kind,
   enabled, settings)` niesie typowane ustawienia rodzaju: `LanguageSettings(model)` dla
-  `windup_language` (`model` wymagany, gdy specjalista jest włączony) i
+  `windup_language` (`model` wymagany, gdy specjalista jest włączony),
   `ToolHintsSettings(catalog, selector: SelectorSettings)` dla `tool_hints` (`catalog` zawsze
-  wymagany, opcjonalnie `threshold` i `max_candidates`). Każde ustawienia podają
+  wymagany, opcjonalnie `threshold` i `max_candidates`) oraz
+  `RepoContextSettings(max_depth, max_files, include_git, timeout_sec)` dla `repo_context` i
+  `SearchCodeSettings(max_results, max_chars_per_result, context_radius_lines,
+  max_file_size_bytes)` dla `search_code`. Każde ustawienia podają
   `check_files()`, które wywołuje `doctor`. Klucz spoza rodzaju jest odrzucany jako `Unknown keys`;
   sekcja `[specialists.<etykieta>]` musi używać etykiety routera, np. `translate`;
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`

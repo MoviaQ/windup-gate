@@ -18,7 +18,9 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak.
+| ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-047 | Specjalista `search_code` (`mode="enrich"`): lokalne szukanie plików i snippetów | OpenCode | W realizacji — gałąź `feat/wg-047-search-code-v2` |
 
 ## Aktualny kierunek (pivot 2026-12-22)
 
@@ -48,7 +50,6 @@ Kolejność priorytetów (**1 zadanie = 1 PR**). Nie wymagają gotowego `anna-gr
 
 | ID | Zadanie (1 PR) | Trudność | Warunek startu |
 |---|---|---|---|
-| WG-047 | [Specjalista `search_code` (`mode="enrich"`): lokalne szukanie plików i snippetów](docs/tasks.md#wg-047--specjalista-search_code-modeenrich) | 🟡 Średnie | Można brać od razu (lekki most przed `anna-grep`) |
 | WG-048 | [Specjalista `select_tests` (`mode="enrich"`): dobór testów dla zmienionych plików](docs/tasks.md#wg-048--specjalista-select_tests-modeenrich) | 🟡 Średnie | Można brać od razu |
 | WG-049 | [Specjalista `localize_error` (`mode="enrich"`): parsowanie stack trace i wskazanie linii w repo](docs/tasks.md#wg-049--specjalista-localize_error-modeenrich) | 🟢 Łatwe | Można brać od razu |
 | WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | 🔴 Trudne | Po WG-030 i co najmniej jednym z WG-047–WG-049 |
