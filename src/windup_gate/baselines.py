@@ -111,6 +111,7 @@ RULES: tuple[KeywordRule, ...] = (
             r"kod(?:u|zie|em|owi|y|ów|ow|ach|ami|om)?",
             r"kodowan\w*",
             r"program(?:u|owi|em|ie|y|ów|ow|ach|ami|om)?",
+            r"programowan\w*",
             r"funkcj\w*",
             r"implementacj\w*",
             r"pętl\w*",
@@ -139,11 +140,14 @@ RULES: tuple[KeywordRule, ...] = (
         "code_help",
         _words(
             r"test(?:u|em|owi|y|ów|ow|ach|ami|om)?",
+            r"testowan\w*",
             r"te[sś]cie",
         ),
     ),
-    KeywordRule("code_help.tests_action", "code_help", _words(r"testuj\w*", r"testow\w*")),
-    KeywordRule("code_help.program_action", "code_help", _words(r"programuj\w*", r"programow\w*")),
+    KeywordRule("code_help.tests_action", "code_help", _words(r"testuj\w*", r"testow(?!an)\w*")),
+    KeywordRule(
+        "code_help.program_action", "code_help", _words(r"programuj\w*", r"programow(?!an)\w*")
+    ),
     KeywordRule(
         "code_help.language",
         "code_help",

@@ -84,8 +84,11 @@ def test_punctuation_without_negation_keeps_match():
         ("Zrób polskie tłumaczenie opisu błędu", "translate"),
         ("Przetłumacz kod na angielski", "translate"),
         ("Przetłumacz opis testu", "translate"),
+        ("Przetłumacz opis testowania", "translate"),
         ("Streść opis błędu", "summarize"),
         ("Streść wyniki testów", "summarize"),
+        ("Streść opis programowania", "summarize"),
+        ("Przetłumacz zasady programowania", "translate"),
         ("Przetłumacz ten kod, ale nie naprawiaj błędu", "translate"),
     ],
 )
