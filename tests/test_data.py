@@ -75,3 +75,23 @@ def test_requires_all_classes_in_each_split(write_splits):
 def test_rejects_single_label_taxonomy(write_splits):
     with pytest.raises(DatasetError, match="at least two"):
         load_splits(write_splits(labels=("only_one",)))
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("id", "train-0 "),
+        ("id", " train-0"),
+        ("group_id", "train-group-0 "),
+        ("group_id", " train-group-0"),
+        ("label", "code_help "),
+        ("source", "test-fixture "),
+    ],
+)
+def test_rejects_whitespace_around_metadata_fields(write_splits, field, value):
+    def change(split, rows):
+        if split == "validation":
+            rows[0][field] = value
+
+    with pytest.raises(DatasetError, match="whitespace"):
+        load_splits(write_splits(change=change))

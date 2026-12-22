@@ -10,6 +10,8 @@ from typing import Any
 from windup_gate.text import normalized_text
 
 SPLITS = ("train", "validation", "test")
+EXAMPLE_FIELDS = ("id", "text", "label", "group_id", "source")
+METADATA_FIELDS = tuple(field for field in EXAMPLE_FIELDS if field != "text")
 
 
 class DatasetError(ValueError):
@@ -79,12 +81,19 @@ def load_splits(
                 record = json.loads(line)
             except json.JSONDecodeError as exc:
                 raise DatasetError(f"Invalid JSON at {location}") from exc
-            fields = ("id", "text", "label", "group_id", "source")
             if not isinstance(record, dict) or any(
-                not isinstance(record.get(key), str) or not record[key].strip() for key in fields
+                not isinstance(record.get(key), str) or not record[key].strip()
+                for key in EXAMPLE_FIELDS
             ):
-                raise DatasetError(f"Expected nonempty string fields {fields} at {location}")
-            row = Example(**{key: record[key] for key in fields})
+                raise DatasetError(
+                    f"Expected nonempty string fields {EXAMPLE_FIELDS} at {location}"
+                )
+            for key in METADATA_FIELDS:
+                if record[key] != record[key].strip():
+                    raise DatasetError(
+                        f"Field {key!r} must not have leading or trailing whitespace at {location}"
+                    )
+            row = Example(**{key: record[key] for key in EXAMPLE_FIELDS})
             if expected_labels is not None and row.label not in expected_labels:
                 raise DatasetError(f"Unknown label {row.label!r} at {location}")
             text_key = normalized_text(row.text)

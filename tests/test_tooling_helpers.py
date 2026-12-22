@@ -76,3 +76,62 @@ def test_curated_build_cli_protects_existing_directory(tmp_path):
     )
     assert second.returncode == 2
     assert "--force" in second.stderr
+
+
+def test_curated_build_preserves_existing_files_when_validation_fails(tmp_path, monkeypatch):
+    build = _load_module("curated_build_validation", ROOT / "data" / "curated" / "build.py")
+    build.build_dataset(tmp_path)
+    targets = [tmp_path / f"{split}.jsonl" for split in build.SPLITS] + [tmp_path / "manifest.json"]
+    before = {path.name: path.read_bytes() for path in targets}
+
+    mutated = {label: list(groups) for label, groups in build.GROUPS.items()}
+    dup_text = mutated["detect_language"][0][0]
+    mutated["translate"][0] = (dup_text, mutated["translate"][0][1])
+    monkeypatch.setattr(build, "GROUPS", mutated)
+
+    with pytest.raises(ValueError, match="Duplicate"):
+        build.build_dataset(tmp_path, force=True)
+
+    after = {path.name: path.read_bytes() for path in targets}
+    assert after == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(before)
+
+
+def test_curated_build_cli_reports_oserror_and_valueerror_with_exit_2(
+    tmp_path, monkeypatch, capsys
+):
+    build = _load_module("curated_build_errors", ROOT / "data" / "curated" / "build.py")
+    code = build.main(["--output", "/dev/null/windup-gate-impossible"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.err.startswith("error:")
+
+    def fail_value_error(output: Path, *, force: bool = False):
+        raise ValueError("broken dataset")
+
+    monkeypatch.setattr(build, "build_dataset", fail_value_error)
+    code = build.main(["--output", str(tmp_path / "unused")])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "error: broken dataset" in captured.err
+
+
+def test_curated_build_rolls_back_when_replace_fails(tmp_path):
+    build = _load_module("curated_build_rollback", ROOT / "data" / "curated" / "build.py")
+    build.build_dataset(tmp_path)
+    untouched_names = ("train.jsonl", "test.jsonl", "manifest.json")
+    before = {name: (tmp_path / name).read_bytes() for name in untouched_names}
+    # Put a custom byte marker in train.jsonl so rollback is distinguishable from re-writing.
+    marker = b'{"marker": "original"}\n'
+    (tmp_path / "train.jsonl").write_bytes(marker)
+    before["train.jsonl"] = marker
+
+    (tmp_path / "validation.jsonl").unlink()
+    (tmp_path / "validation.jsonl").mkdir()
+
+    with pytest.raises(OSError):
+        build.build_dataset(tmp_path, force=True)
+
+    after = {name: (tmp_path / name).read_bytes() for name in untouched_names}
+    assert after == before
+    assert (tmp_path / "validation.jsonl").is_dir()
