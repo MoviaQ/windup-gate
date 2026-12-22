@@ -15,6 +15,16 @@ from windup_gate.types import LEGACY_V1_LABELS
 RULES_VERSION = "keyword-rules-v3"
 KEYWORD_RULES_LABELS = frozenset(LEGACY_V1_LABELS)
 
+_OBJECT_CONTEXT_LABELS = frozenset({"translate", "summarize"})
+_CODE_HELP_OBJECT_RULES = frozenset(
+    {
+        "code_help.code_noun",
+        "code_help.error",
+        "code_help.exception",
+        "code_help.language",
+    }
+)
+
 RuleReason = Literal["single_intent", "no_match", "negated_match", "conflict", "unknown_label"]
 
 
@@ -179,9 +189,23 @@ def classify(text: str) -> RuleResult:
     if not matches:
         return RuleResult(label="other", matches=matches, reason="no_match")
 
-    labels = {match.label for match in matches if not match.negated}
-    if not labels:
+    active = [match for match in matches if not match.negated]
+    if not active:
         return RuleResult(label="other", matches=matches, reason="negated_match")
+
+    labels = {match.label for match in active}
+    # Nouns like "kod" or "błędu" name what to translate/summarize, not a second task.
+    if (
+        len(labels) == 2
+        and "code_help" in labels
+        and bool(labels & _OBJECT_CONTEXT_LABELS)
+        and all(
+            match.rule_id in _CODE_HELP_OBJECT_RULES
+            for match in active
+            if match.label == "code_help"
+        )
+    ):
+        labels.discard("code_help")
     if len(labels) > 1:
         return RuleResult(label="other", matches=matches, reason="conflict")
 

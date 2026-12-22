@@ -53,6 +53,65 @@ def test_adjacent_negation_drops_a_translation_request():
     assert any(match.rule_id == "translate.request" and match.negated for match in result.matches)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Nie — tłumacz tekstu",
+        "Nie „tłumacz” tekstu",
+        "Nie / tłumacz tekstu",
+        "Nie/tłumacz tekstu",
+        "Nie (tłumacz) tekstu",
+        "Zamiast — tłumaczenia zaproponuj tytuł",
+    ],
+)
+def test_negation_survives_punctuation_before_match(text):
+    result = classify(text)
+    assert result.label == "other"
+    assert result.reason == "negated_match"
+    assert any(match.negated for match in result.matches)
+
+
+def test_punctuation_without_negation_keeps_match():
+    result = classify("— „tłumacz” tekstu")
+    assert result.label == "translate"
+    assert result.reason == "single_intent"
+
+
+@pytest.mark.parametrize(
+    ("text", "label"),
+    [
+        ("Przetłumacz opis błędu na polski", "translate"),
+        ("Zrób polskie tłumaczenie opisu błędu", "translate"),
+        ("Przetłumacz kod na angielski", "translate"),
+        ("Streść opis błędu", "summarize"),
+        ("Przetłumacz ten kod, ale nie naprawiaj błędu", "translate"),
+    ],
+)
+def test_task_verb_with_code_help_object_noun_is_not_a_conflict(text, label):
+    result = classify(text)
+    assert result.label == label
+    assert result.reason == "single_intent"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Przetłumacz kod i napraw błąd",
+        "Przetłumacz i testuj ten kod",
+    ],
+)
+def test_task_verb_with_code_help_action_stays_a_conflict(text):
+    result = classify(text)
+    assert result.label == "other"
+    assert result.reason == "conflict"
+
+
+def test_code_help_object_noun_without_task_stays_code_help():
+    result = classify("Opis błędu w kodzie")
+    assert result.label == "code_help"
+    assert result.reason == "single_intent"
+
+
 def test_zamiast_marks_a_negated_task():
     result = classify("Zamiast tłumaczenia zaproponuj tytuł")
     assert result.label == "other"
