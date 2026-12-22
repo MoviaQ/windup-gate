@@ -17,6 +17,7 @@ import sklearn
 from sklearn.linear_model import LogisticRegression
 
 from windup_gate.data import fingerprint, parse_declared_labels
+from windup_gate.specialists.base import ARTIFACT_LOAD_ERRORS
 from windup_gate.text import normalized_text
 from windup_gate.types import EMBEDDING_ARTIFACT_KIND, Prediction
 
@@ -123,7 +124,7 @@ class EmbeddingIntentClassifier:
     def load(cls, path: Path, *, encoder: Encoder | None = None) -> "EmbeddingIntentClassifier":
         try:
             artifact = joblib.load(path)
-        except (OSError, ValueError, EOFError, KeyError, TypeError, AttributeError) as exc:
+        except (*ARTIFACT_LOAD_ERRORS, ImportError) as exc:
             raise EmbeddingError(f"Cannot load embedding artifact {path}: {exc}") from exc
         if not isinstance(artifact, dict) or artifact.get("schema_version") != 1:
             raise EmbeddingError(f"Unsupported embedding schema in {path}")
@@ -138,10 +139,12 @@ class EmbeddingIntentClassifier:
             )
         if metadata.get("sklearn_version") != sklearn.__version__:
             raise EmbeddingError("scikit-learn version differs; refit the embedding model")
-        if not isinstance(metadata.get("model_version"), str) or not isinstance(
-            metadata.get("score_kind"), str
-        ):
+        model_version = metadata.get("model_version")
+        if not isinstance(model_version, str) or not model_version.strip():
             raise EmbeddingError("Missing embedding model metadata")
+        score_kind = metadata.get("score_kind")
+        if not isinstance(score_kind, str) or score_kind != "embedding_logreg_probability":
+            raise EmbeddingError("Invalid embedding score kind")
         try:
             labels = {str(label) for label in classifier.classes_}
         except AttributeError as exc:

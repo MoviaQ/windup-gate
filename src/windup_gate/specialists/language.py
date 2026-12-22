@@ -7,7 +7,6 @@ copied or trained here; upstream predict_details owns the acceptance policy.
 import hashlib
 import importlib
 import math
-import pickle
 import time
 import unicodedata
 from collections.abc import Callable
@@ -15,7 +14,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from windup_gate.specialists.base import SpecialistInputError, SpecialistRuntimeError
+from windup_gate.specialists.base import (
+    ARTIFACT_LOAD_ERRORS,
+    SpecialistInputError,
+    SpecialistRuntimeError,
+)
 from windup_gate.types import LanguagePrediction, Request, SpecialistMode, SpecialistOutcome
 
 
@@ -77,15 +80,7 @@ class WindupLanguageSpecialist:
                 "Install uv sync --extra language and add the trusted "
                 f"windup-language-recog repository to PYTHONPATH: {exc}"
             ) from exc
-        except (
-            OSError,
-            ValueError,
-            RuntimeError,
-            KeyError,
-            AttributeError,
-            TypeError,
-            pickle.UnpicklingError,
-        ) as exc:
+        except (*ARTIFACT_LOAD_ERRORS, RuntimeError) as exc:
             raise LanguageModelError(f"Cannot load language model: {exc}") from exc
         self._normalize = normalize
         self._model_version = f"windup-language-recog-sha256-{digest.hexdigest()}"

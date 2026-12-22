@@ -117,6 +117,60 @@ def test_loader_rejects_missing_and_invalid_models(tmp_path):
         IntentClassifier.load(invalid)
 
 
+@pytest.mark.parametrize(
+    "error_factory",
+    [
+        lambda: IndexError("truncated pickle"),
+        lambda: __import__("struct").error("unpack requires a buffer"),
+        lambda: __import__("zlib").error("incomplete stream"),
+        lambda: __import__("zipfile").BadZipFile("File is not a zip file"),
+        lambda: OverflowError("too large"),
+        lambda: __import__("pickle").UnpicklingError("corrupt"),
+    ],
+)
+def test_loader_wraps_corrupt_artifact_errors(tmp_path, monkeypatch, error_factory):
+    path = tmp_path / "corrupt.joblib"
+    path.write_bytes(b"x")
+
+    def fail(_path):
+        raise error_factory()
+
+    monkeypatch.setattr("windup_gate.specialists.intent.joblib.load", fail)
+    with pytest.raises(ModelError, match="Cannot load model"):
+        IntentClassifier.load(path)
+
+
+def test_loader_wraps_truncated_joblib_file(tmp_path):
+    artifact = tmp_path / "intent.joblib"
+    train(DATA, artifact)
+    truncated = tmp_path / "trunc.joblib"
+    truncated.write_bytes(artifact.read_bytes()[:1])
+    with pytest.raises(ModelError, match="Cannot load model"):
+        IntentClassifier.load(truncated)
+
+
+@pytest.mark.parametrize("bad_version", ["", "   "])
+def test_loader_rejects_blank_model_version(tmp_path, bad_version):
+    artifact = tmp_path / "intent.joblib"
+    train(DATA, artifact)
+    payload = joblib.load(artifact)
+    payload["metadata"]["model_version"] = bad_version
+    joblib.dump(payload, artifact)
+    with pytest.raises(ModelError, match="model version"):
+        IntentClassifier.load(artifact)
+
+
+@pytest.mark.parametrize("bad_score_kind", ["", "   ", "embedding_logreg_probability"])
+def test_loader_rejects_invalid_schema1_score_kind(tmp_path, bad_score_kind):
+    artifact = tmp_path / "intent.joblib"
+    train(DATA, artifact)
+    payload = joblib.load(artifact)
+    payload["metadata"]["score_kind"] = bad_score_kind
+    joblib.dump(payload, artifact)
+    with pytest.raises(ModelError, match="score kind"):
+        IntentClassifier.load(artifact)
+
+
 def run_cli(*args):
     return subprocess.run(
         [sys.executable, "-m", "windup_gate", *map(str, args)], text=True, capture_output=True

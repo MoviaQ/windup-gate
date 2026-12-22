@@ -95,6 +95,63 @@ def test_embedding_invalid_artifact_is_rejected(tmp_path):
         EmbeddingIntentClassifier.load(path, encoder=fake_encoder)
 
 
+def test_embedding_truncated_artifact_raises_embedding_error(tmp_path, trained):
+    model, _ = trained
+    path = tmp_path / "embedding.joblib"
+    model.save(path)
+    truncated = tmp_path / "trunc.joblib"
+    truncated.write_bytes(path.read_bytes()[:1])
+    with pytest.raises(EmbeddingError, match="Cannot load embedding artifact"):
+        EmbeddingIntentClassifier.load(truncated, encoder=fake_encoder)
+
+
+@pytest.mark.parametrize("bad_version", ["", "   "])
+def test_embedding_artifact_rejects_blank_model_version(tmp_path, trained, bad_version):
+    model, _ = trained
+    path = tmp_path / "embedding.joblib"
+    model.save(path)
+    payload = joblib.load(path)
+    payload["metadata"]["model_version"] = bad_version
+    joblib.dump(payload, path)
+    with pytest.raises(EmbeddingError, match="metadata"):
+        EmbeddingIntentClassifier.load(path, encoder=fake_encoder)
+
+
+@pytest.mark.parametrize("bad_score_kind", ["", "   ", "uncalibrated_probability"])
+def test_embedding_artifact_rejects_invalid_score_kind(tmp_path, trained, bad_score_kind):
+    model, _ = trained
+    path = tmp_path / "embedding.joblib"
+    model.save(path)
+    payload = joblib.load(path)
+    payload["metadata"]["score_kind"] = bad_score_kind
+    joblib.dump(payload, path)
+    with pytest.raises(EmbeddingError, match="score kind"):
+        EmbeddingIntentClassifier.load(path, encoder=fake_encoder)
+
+
+@pytest.mark.parametrize(
+    "error_factory",
+    [
+        lambda: IndexError("truncated pickle"),
+        lambda: __import__("struct").error("unpack requires a buffer"),
+        lambda: __import__("zlib").error("incomplete stream"),
+        lambda: __import__("zipfile").BadZipFile("File is not a zip file"),
+        lambda: OverflowError("too large"),
+        lambda: __import__("pickle").UnpicklingError("corrupt"),
+    ],
+)
+def test_embedding_loader_wraps_corrupt_artifact_errors(tmp_path, monkeypatch, error_factory):
+    path = tmp_path / "corrupt.joblib"
+    path.write_bytes(b"x")
+
+    def fail(_path):
+        raise error_factory()
+
+    monkeypatch.setattr("windup_gate.specialists.embeddings.joblib.load", fail)
+    with pytest.raises(EmbeddingError, match="Cannot load embedding artifact"):
+        EmbeddingIntentClassifier.load(path, encoder=fake_encoder)
+
+
 def test_embedding_artifact_rejects_wrong_labels_and_metadata(tmp_path, trained):
     model, _ = trained
     path = tmp_path / "embedding.joblib"

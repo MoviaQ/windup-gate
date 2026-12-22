@@ -401,13 +401,20 @@ def test_calibration_summary_rejects_invalid_score_values(bad_score):
         )
 
 
-def test_calibrated_artifact_requires_calibrated_score_kind(tmp_path):
+@pytest.mark.parametrize(
+    "bad_score_kind",
+    [None, "", "   ", "uncalibrated_probability", "embedding_logreg_probability"],
+)
+def test_calibrated_artifact_requires_calibrated_score_kind(tmp_path, bad_score_kind):
     path = tmp_path / "calibrated.joblib"
     train_calibrated(DATA, path, folds=5)
     payload = joblib.load(path)
-    payload["metadata"]["score_kind"] = "uncalibrated_probability"
+    if bad_score_kind is None:
+        del payload["metadata"]["score_kind"]
+    else:
+        payload["metadata"]["score_kind"] = bad_score_kind
     joblib.dump(payload, path)
-    with pytest.raises(ModelError):
+    with pytest.raises(ModelError, match="sigmoid_calibrated_probability"):
         IntentClassifier.load(path)
 
 
