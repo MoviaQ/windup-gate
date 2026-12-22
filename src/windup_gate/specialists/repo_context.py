@@ -211,6 +211,38 @@ def _collect_files_git(
     return sorted(found)
 
 
+def _filter_git_status(raw_output: str) -> list[str]:
+    """Parse ``git status --short --branch -z`` and drop ignored/sensitive paths."""
+    tokens = raw_output.split("\0")
+    lines: list[str] = []
+    index = 0
+    while index < len(tokens):
+        entry = tokens[index]
+        index += 1
+        if not entry:
+            continue
+        if entry.startswith("## "):
+            lines.append(entry)
+            continue
+        if len(entry) < 4:
+            continue
+        status = entry[:2]
+        path = entry[3:]
+        orig_path: str | None = None
+        if ("R" in status or "C" in status) and index < len(tokens):
+            orig_path = tokens[index]
+            index += 1
+        if _is_ignored_relpath(Path(path).parts):
+            continue
+        if orig_path is not None and _is_ignored_relpath(Path(orig_path).parts):
+            continue
+        if orig_path is not None:
+            lines.append(f"{status} {orig_path} -> {path}")
+        else:
+            lines.append(f"{status} {path}")
+    return lines
+
+
 def _collect_git_context(workspace_root: Path, timeout_sec: float) -> tuple[str | None, str | None]:
     """Return ``(git_context_text, note)`` without mutating the repository."""
     try:
@@ -221,13 +253,14 @@ def _collect_git_context(workspace_root: Path, timeout_sec: float) -> tuple[str 
         return None, None
 
     sections: list[str] = []
-    status = _run_git(workspace_root, ("status", "--short", "--branch"), timeout_sec)
-    if status.returncode == 0 and status.stdout.strip():
-        lines = status.stdout.strip().splitlines()
-        if len(lines) > _MAX_GIT_STATUS_LINES:
-            extra = len(lines) - _MAX_GIT_STATUS_LINES
-            lines = [*lines[:_MAX_GIT_STATUS_LINES], f"... (+{extra} more status lines)"]
-        sections.append("git status:\n" + "\n".join(lines))
+    status = _run_git(workspace_root, ("status", "--short", "--branch", "-z"), timeout_sec)
+    if status.returncode == 0 and status.stdout:
+        lines = _filter_git_status(status.stdout)
+        if lines:
+            if len(lines) > _MAX_GIT_STATUS_LINES:
+                extra = len(lines) - _MAX_GIT_STATUS_LINES
+                lines = [*lines[:_MAX_GIT_STATUS_LINES], f"... (+{extra} more status lines)"]
+            sections.append("git status:\n" + "\n".join(lines))
 
     log = _run_git(
         workspace_root,

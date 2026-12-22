@@ -91,10 +91,15 @@ def test_repo_context_in_git_repo_includes_map_and_git_status(tmp_path):
     git_note = outcome.context[1]
     assert git_note.kind == "note"
     assert "git status:" in git_note.content
+    assert "README.md" in git_note.content
+    assert ".env" not in git_note.content
+    assert ".env.local" not in git_note.content
+    assert "server.key" not in git_note.content
+    assert "cert.pem" not in git_note.content
+    assert "data/private" not in git_note.content
     assert "recent commits:" in git_note.content
     assert "initial commit" in git_note.content
     assert "changed files:" in git_note.content
-    assert "README.md" in git_note.content
 
 
 def test_repo_context_in_non_git_directory_returns_repo_map_only(tmp_path):
@@ -282,3 +287,24 @@ def test_format_context_block_redacts_secrets_by_default():
 def test_repo_context_settings_validation(kwargs, match):
     with pytest.raises(ValueError, match=match):
         RepoContextSettings(**kwargs)
+
+
+def test_filter_git_status_drops_sensitive_and_renamed_entries():
+    from windup_gate.specialists.repo_context import _filter_git_status
+
+    raw = (
+        "## main...origin/main\0"
+        "?? .env\0"
+        "?? data/private/logs.jsonl\0"
+        "?? src/safe.py\0"
+        "R  config.py\0"
+        ".env.local\0"
+        "R  docs/new.md\0"
+        "docs/old.md\0"
+    )
+    filtered = _filter_git_status(raw)
+    assert filtered == [
+        "## main...origin/main",
+        "?? src/safe.py",
+        "R  docs/old.md -> docs/new.md",
+    ]
