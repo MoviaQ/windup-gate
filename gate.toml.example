@@ -32,6 +32,18 @@ enabled = false
 kind = "windup_language"
 model = "../language-recognition/public/windup-language-recog/model.npz"
 
+# Wyłączony przykład lokalnego pomocnika `ollama_helper` (WG-050, mode="enrich").
+# Działa wyłącznie przez loopback (127.0.0.1 / localhost) i wymaga lokalnej Ollamy.
+[specialists.summarize]
+enabled = false
+kind = "ollama_helper"
+model = "bonsai-2:4b"
+url = "http://127.0.0.1:11434"
+timeout_seconds = 15.0
+max_input_chars = 8000
+max_output_tokens = 256
+think = false
+
 # Zakomentowany szkic pod przyszłą integrację `anna-grep` (WG-022, mode="enrich").
 # Nie odkomentuj, dopóki adapter i jego fabryka nie zostaną dodane w src/; klucze
 # tej sekcji zależą od kontraktu WG-022.

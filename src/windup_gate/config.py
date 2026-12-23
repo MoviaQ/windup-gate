@@ -14,6 +14,7 @@ from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.router import HybridRouter, KeywordRuleRouter
 from windup_gate.specialists.base import LocalSpecialist
+from windup_gate.specialists.ollama_helper import OllamaHelperSettings
 from windup_gate.specialists.repo_context import RepoContextSettings
 from windup_gate.specialists.search_code import SearchCodeSettings
 from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings, read_catalog
@@ -74,7 +75,13 @@ class ToolHintsSettings:
         return ((True, f"Tool catalog valid: {self.catalog} ({len(tools)} tools)"),)
 
 
-SpecialistSettings = LanguageSettings | ToolHintsSettings | RepoContextSettings | SearchCodeSettings
+SpecialistSettings = (
+    LanguageSettings
+    | ToolHintsSettings
+    | RepoContextSettings
+    | SearchCodeSettings
+    | OllamaHelperSettings
+)
 
 
 @dataclass(frozen=True)
@@ -200,6 +207,38 @@ def _build_search_code(spec: SpecialistConfig) -> LocalSpecialist:
     return SearchCodeSpecialist(settings)
 
 
+def _parse_ollama_helper(
+    section: str, table: Mapping[str, Any], base_dir: Path
+) -> OllamaHelperSettings:
+    del base_dir
+    try:
+        return OllamaHelperSettings(
+            **{
+                key: table[key]
+                for key in (
+                    "model",
+                    "url",
+                    "timeout_seconds",
+                    "max_input_chars",
+                    "max_output_tokens",
+                    "think",
+                )
+                if key in table
+            }
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{section}: {exc}") from exc
+
+
+def _build_ollama_helper(spec: SpecialistConfig) -> LocalSpecialist:
+    settings = spec.settings
+    if not isinstance(settings, OllamaHelperSettings):
+        raise ConfigError(f"[specialists.{spec.label}] has invalid ollama_helper settings")
+    from windup_gate.specialists.ollama_helper import OllamaHelperSpecialist
+
+    return OllamaHelperSpecialist(settings)
+
+
 SPECIALIST_KINDS: dict[str, SpecialistKind] = {
     "windup_language": SpecialistKind(
         frozenset({"model"}), _parse_windup_language, _build_windup_language
@@ -218,6 +257,13 @@ SPECIALIST_KINDS: dict[str, SpecialistKind] = {
         ),
         _parse_search_code,
         _build_search_code,
+    ),
+    "ollama_helper": SpecialistKind(
+        frozenset(
+            {"model", "url", "timeout_seconds", "max_input_chars", "max_output_tokens", "think"}
+        ),
+        _parse_ollama_helper,
+        _build_ollama_helper,
     ),
 }
 
