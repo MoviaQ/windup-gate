@@ -152,6 +152,22 @@ interfejs powinno zaktualizować tę sekcję):
   lub nieprawidłowy JSON rzucają `SpecialistRuntimeError`. Domyślnie wyłączony w
   `gate.toml.example`. Ustawienia: `model`, `url`, `timeout_seconds`, `max_input_chars`,
   `max_output_tokens`, `think`.
+- `SelectTestsSpecialist(settings=SelectTestsSettings())`
+  (`specialists/select_tests.py`, `name="select_tests"`, `mode="enrich"`): read-only dobór testów
+  powiązanych ze zmienionymi plikami (`ContextItem(kind="file_path", source="select_tests",
+  path=..., content=<krótkie uzasadnienie>, score=...)`). `can_handle()` wymaga istniejącego
+  katalogu `request.workspace` (`workspace_required` / `workspace_not_found`). Zmienione pliki
+  pochodzą z `request.extra["changed_files"]` (lista ścieżek względnych względem `workspace`;
+  wpisy absolutne, z `..` lub NUL → `SpecialistInputError`; ignorowane/wrażliwe pomijane) albo
+  z `git diff --name-only -z --relative` i `git diff --cached --name-only -z --relative` (tylko
+  odczyt; timeout, brak `git` lub błąd diff → `SpecialistRuntimeError`; katalog poza repo →
+  abstynencja `not_a_git_repository`). Dopasowanie: konwencja nazw (`test_<stem>.py`,
+  `<stem>_test.py`, score 2.0) i prosty skan importów bez uruchamiania testów (`from mod import`,
+  `import mod`, `from pkg import mod`, score 1.0; prefiks `src/`/`lib/` pomijany w nazwie modułu);
+  zmieniony plik testowy trafia na listę sam. Filtry `specialists/workspace.py` wykluczają
+  ignorowane katalogi, wrażliwe nazwy i symlinki uciekające poza `workspace`. Brak zmian po
+  filtracji → abstynencja `no_changed_files`; brak powiązanych testów → `no_related_tests`.
+  Ustawienia: `max_results`, `timeout_sec` (skończony dodatni), `max_file_size_bytes`.
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
@@ -184,14 +200,15 @@ interfejs powinno zaktualizować tę sekcję):
   `windup_language` (`model` wymagany, gdy specjalista jest włączony),
   `ToolHintsSettings(catalog, selector: SelectorSettings)` dla `tool_hints` (`catalog` zawsze
   wymagany, opcjonalnie `threshold` i `max_candidates`) oraz
-  `RepoContextSettings(max_depth, max_files, include_git, timeout_sec)` dla `repo_context` i
+  `RepoContextSettings(max_depth, max_files, include_git, timeout_sec)` dla `repo_context`,
   `SearchCodeSettings(max_results, max_chars_per_result, context_radius_lines,
-  max_file_size_bytes)` dla `search_code` (`max_chars_per_result` ≥ 4) oraz
+  max_file_size_bytes)` dla `search_code` (`max_chars_per_result` ≥ 4),
+  `SelectTestsSettings(max_results, timeout_sec, max_file_size_bytes)` dla `select_tests` oraz
   `OllamaHelperSettings(model, url, timeout_seconds, max_input_chars, max_output_tokens,
   think)` dla `ollama_helper` (`url` wyłącznie loopback `http://127.0.0.1`/`http://localhost`). Wspólne filtry
   bezpieczeństwa workspace (`IGNORED_DIRS`, `SENSITIVE_NAME_PATTERNS`, `is_ignored_relpath`,
   `is_within_workspace`) znajdują się w `specialists/workspace.py` i są importowane przez
-  `repo_context` oraz `search_code`. Każde ustawienia podają
+  `repo_context`, `search_code`, `select_tests` oraz `ollama_helper`. Każde ustawienia podają
   `check_files()`, które wywołuje `doctor`. Klucz spoza rodzaju jest odrzucany jako `Unknown keys`;
   sekcja `[specialists.<etykieta>]` musi używać etykiety routera, np. `translate`;
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
