@@ -1,5 +1,6 @@
 """Tests for the local loopback ollama_helper enrich specialist."""
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -163,6 +164,7 @@ def test_ollama_settings_rejects_non_loopback_or_malformed_url(bad_url: str):
         {"timeout_seconds": 0},
         {"timeout_seconds": -1},
         {"timeout_seconds": float("nan")},
+        {"timeout_seconds": 10**400},
         {"timeout_seconds": True},
         {"max_input_chars": 0},
         {"max_input_chars": True},
@@ -210,6 +212,24 @@ def test_ollama_helper_maps_connection_and_timeout_to_runtime_error(monkeypatch)
 
     _patch_opener(monkeypatch, _timeout)
     with pytest.raises(SpecialistRuntimeError, match="timed out"):
+        OllamaHelperSpecialist().run(Request("hello"))
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        http.client.BadStatusLine("NOT HTTP"),
+        http.client.IncompleteRead(b"partial", 10),
+    ],
+)
+def test_ollama_helper_maps_http_client_exceptions_to_runtime_error(
+    monkeypatch: pytest.MonkeyPatch, exc: http.client.HTTPException
+):
+    def _broken_http(req: urllib.request.Request, timeout: float) -> _FakeResponse:
+        raise exc
+
+    _patch_opener(monkeypatch, _broken_http)
+    with pytest.raises(SpecialistRuntimeError, match="Ollama request failed"):
         OllamaHelperSpecialist().run(Request("hello"))
 
 
@@ -269,6 +289,21 @@ url = "http://evil.example:11434"
     )
     with pytest.raises(ConfigError, match=r"127\.0\.0\.1 or localhost"):
         load_config(bad_cfg)
+
+    overflow_cfg = tmp_path / "overflow.toml"
+    overflow_cfg.write_text(
+        f"""
+[router]
+kind = "rules"
+
+[specialists.summarize]
+kind = "ollama_helper"
+timeout_seconds = {10**400}
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="timeout_seconds"):
+        load_config(overflow_cfg)
 
 
 def test_gate_toml_example_parses_with_disabled_ollama_helper():

@@ -1,5 +1,6 @@
 """Enrich specialist that calls a local loopback Ollama server for short helper notes."""
 
+import http.client
 import json
 import math
 import time
@@ -63,12 +64,15 @@ class OllamaHelperSettings:
             raise ValueError("model must be a nonempty string")
         normalized_model = self.model.strip()
         normalized_url = _validate_loopback_url(self.url)
-        if (
-            isinstance(self.timeout_seconds, bool)
-            or not isinstance(self.timeout_seconds, (int, float))
-            or not math.isfinite(self.timeout_seconds)
-            or self.timeout_seconds <= 0
+        if isinstance(self.timeout_seconds, bool) or not isinstance(
+            self.timeout_seconds, (int, float)
         ):
+            raise ValueError("timeout_seconds must be a finite positive number")
+        try:
+            timeout = float(self.timeout_seconds)
+        except OverflowError as exc:
+            raise ValueError("timeout_seconds must be a finite positive number") from exc
+        if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout_seconds must be a finite positive number")
         if (
             isinstance(self.max_input_chars, bool)
@@ -86,7 +90,7 @@ class OllamaHelperSettings:
             raise ValueError("think must be a boolean")
         object.__setattr__(self, "model", normalized_model)
         object.__setattr__(self, "url", normalized_url)
-        object.__setattr__(self, "timeout_seconds", float(self.timeout_seconds))
+        object.__setattr__(self, "timeout_seconds", timeout)
 
     def check_files(self) -> tuple[tuple[bool, str], ...]:
         """Validate configuration statically without contacting the Ollama server."""
@@ -144,7 +148,7 @@ def _call_ollama_chat(settings: OllamaHelperSettings, redacted_input: str) -> st
         raise
     except urllib.error.HTTPError as exc:
         raise SpecialistRuntimeError(f"Ollama returned HTTP {exc.code}: {exc.reason}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
         raise SpecialistRuntimeError(f"Ollama request failed: {exc}") from exc
 
     try:
