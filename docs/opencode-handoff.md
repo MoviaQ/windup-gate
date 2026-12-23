@@ -141,6 +141,17 @@ interfejs powinno zaktualizować tę sekcję):
   Snippety są redagowane przez `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.
   Ustawienia: `max_results`, `max_chars_per_result` (min. 4), `context_radius_lines`,
   `max_file_size_bytes` (wszystkie pozytywne liczby całkowite).
+- `OllamaHelperSpecialist(settings=OllamaHelperSettings())`
+  (`specialists/ollama_helper.py`, `name="ollama_helper"`, `mode="enrich"`): lokalny pomocnik
+  wywołujący wyłącznie loopbackowe API Ollamy (`http://127.0.0.1:...` lub `http://localhost:...`,
+  `/api/chat`, tylko `stdlib` bez zewnętrznych zależności, bez proxy i bez przekierowań 3xx).
+  Przed wysłaniem redaguje sekrety i ścieżki użytkownika przez `telemetry.redact_text()`;
+  za duże wejście odrzuca przez `SpecialistInputError` bez cichego obcinania. Puste wejście daje
+  abstynencję `empty_input`. Zwraca `ContextItem(kind="note", source="ollama_helper", ...)`
+  oznaczony nazwą modelu jako niezweryfikowana podpowiedź; błędy połączenia, timeout, HTTP != 200
+  lub nieprawidłowy JSON rzucają `SpecialistRuntimeError`. Domyślnie wyłączony w
+  `gate.toml.example`. Ustawienia: `model`, `url`, `timeout_seconds`, `max_input_chars`,
+  `max_output_tokens`, `think`.
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
@@ -175,7 +186,9 @@ interfejs powinno zaktualizować tę sekcję):
   wymagany, opcjonalnie `threshold` i `max_candidates`) oraz
   `RepoContextSettings(max_depth, max_files, include_git, timeout_sec)` dla `repo_context` i
   `SearchCodeSettings(max_results, max_chars_per_result, context_radius_lines,
-  max_file_size_bytes)` dla `search_code` (`max_chars_per_result` ≥ 4). Wspólne filtry
+  max_file_size_bytes)` dla `search_code` (`max_chars_per_result` ≥ 4) oraz
+  `OllamaHelperSettings(model, url, timeout_seconds, max_input_chars, max_output_tokens,
+  think)` dla `ollama_helper` (`url` wyłącznie loopback `http://127.0.0.1`/`http://localhost`). Wspólne filtry
   bezpieczeństwa workspace (`IGNORED_DIRS`, `SENSITIVE_NAME_PATTERNS`, `is_ignored_relpath`,
   `is_within_workspace`) znajdują się w `specialists/workspace.py` i są importowane przez
   `repo_context` oraz `search_code`. Każde ustawienia podają
