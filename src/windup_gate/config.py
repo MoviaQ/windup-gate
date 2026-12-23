@@ -17,6 +17,7 @@ from windup_gate.specialists.base import LocalSpecialist
 from windup_gate.specialists.ollama_helper import OllamaHelperSettings
 from windup_gate.specialists.repo_context import RepoContextSettings
 from windup_gate.specialists.search_code import SearchCodeSettings
+from windup_gate.specialists.select_tests import SelectTestsSettings
 from windup_gate.tools import DEFAULT_SELECTOR_SETTINGS, SelectorSettings, read_catalog
 from windup_gate.types import Router, RouterKind
 
@@ -81,6 +82,7 @@ SpecialistSettings = (
     | RepoContextSettings
     | SearchCodeSettings
     | OllamaHelperSettings
+    | SelectTestsSettings
 )
 
 
@@ -230,6 +232,22 @@ def _parse_ollama_helper(
         raise ConfigError(f"{section}: {exc}") from exc
 
 
+def _parse_select_tests(
+    section: str, table: Mapping[str, Any], base_dir: Path
+) -> SelectTestsSettings:
+    del base_dir
+    try:
+        return SelectTestsSettings(
+            **{
+                key: table[key]
+                for key in ("max_results", "timeout_sec", "max_file_size_bytes")
+                if key in table
+            }
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{section}: {exc}") from exc
+
+
 def _build_ollama_helper(spec: SpecialistConfig) -> LocalSpecialist:
     settings = spec.settings
     if not isinstance(settings, OllamaHelperSettings):
@@ -237,6 +255,15 @@ def _build_ollama_helper(spec: SpecialistConfig) -> LocalSpecialist:
     from windup_gate.specialists.ollama_helper import OllamaHelperSpecialist
 
     return OllamaHelperSpecialist(settings)
+
+
+def _build_select_tests(spec: SpecialistConfig) -> LocalSpecialist:
+    settings = spec.settings
+    if not isinstance(settings, SelectTestsSettings):
+        raise ConfigError(f"[specialists.{spec.label}] has invalid select_tests settings")
+    from windup_gate.specialists.select_tests import SelectTestsSpecialist
+
+    return SelectTestsSpecialist(settings)
 
 
 SPECIALIST_KINDS: dict[str, SpecialistKind] = {
@@ -264,6 +291,11 @@ SPECIALIST_KINDS: dict[str, SpecialistKind] = {
         ),
         _parse_ollama_helper,
         _build_ollama_helper,
+    ),
+    "select_tests": SpecialistKind(
+        frozenset({"max_results", "timeout_sec", "max_file_size_bytes"}),
+        _parse_select_tests,
+        _build_select_tests,
     ),
 }
 
