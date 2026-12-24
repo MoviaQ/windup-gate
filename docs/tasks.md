@@ -956,3 +956,32 @@ wokół wskazanych linii.
 **Odbiór:** testy na tymczasowym repo (poprawny traceback z ramką w repo i w stdlib, brak
 tracebacka, uciekający symlink, nieistniejący plik/linia poza zakresem), zielone sprawdzenia
 z `AGENTS.md`.
+
+## WG-051 — pomiar A/B: czy `ollama_helper` realnie odciąża duży model
+
+**Poziom:** 🟢 Łatwe. **Rozmiar:** 1 mały PR (skrypt pomiarowy + krótki raport).
+
+**Po co:** sprawdzić liczbami, czy streszczenia z małego lokalnego modelu (np. `bonsai-2:4b`)
+**naprawdę** oszczędzają tokeny i czas dużego LLM, czy tylko dodają opóźnienie i przekłamania
+w szczegółach. **Bez tego wyniku nie włączamy `ollama_helper` domyślnie.**
+
+**Zależność:** WG-050.
+
+**Pliki:** `benchmarks/eval_ollama_helper.py` (nowy), `reports/ollama-helper-ab.md` (nowy).
+
+**Wymagania:**
+
+1. Zestaw ok. 10 realnych, **dużych** wejść (np. długi log błędów/testów, rozbudowany
+   `git diff`, dłuższy plik kodu), a nie 60-linijkowe pliki, na których duży model radzi
+   sobie sam lepiej.
+2. Dla każdego przypadku porównać dwa warianty:
+   - **A (baseline):** pełne wejście bez `ollama_helper`,
+   - **B (z `ollama_helper`):** wynik streszczenia z `bonsai-2:4b` (czas, liczba tokenów
+     przed/po, zachowanie dokładnych nazw plików/linii/wyjątków).
+3. Kryterium utrzymania: wyraźna redukcja tokenów wejściowych **bez** utraty kluczowych
+   faktów (nazwy błędów, plików, linii) i przy akceptowalnym narzucie czasu. Jeśli wynik
+   będzie negatywny — jawnie zapisać, że zostaje wyłączony lub do usunięcia.
+
+**Odbiór:** powtarzalny raport JSON/Markdown w `reports/ollama-helper-ab.md` z dokładnymi
+liczbami (czas, tokeny, błędy/halucynacje) i jasnym werdyktem: zostawiamy / ograniczamy do
+dużych wejść / usuwamy.
