@@ -956,3 +956,82 @@ wokół wskazanych linii.
 **Odbiór:** testy na tymczasowym repo (poprawny traceback z ramką w repo i w stdlib, brak
 tracebacka, uciekający symlink, nieistniejący plik/linia poza zakresem), zielone sprawdzenia
 z `AGENTS.md`.
+
+## WG-050 — specjalista `ollama_helper` (`mode="enrich"`)
+
+**Poziom:** 🟡 Średnie. **Rozmiar:** 1 PR.
+
+**Po co:** pozwala dużemu modelowi (lub użytkownikowi) oddelegować bardzo proste, lokalne
+zadania za **0 zł** do małego modelu uruchomionego w Ollamie (np. `bonsai-2:4b`, ~4–8 s na
+wywołanie z krótkim promptem: streszczenie pliku/diffu, wstępny szkic, prosta klasyfikacja),
+zawsze z jawnym timeoutem i bez obciążania głównego kontekstu.
+
+**Kontekst z pomiaru (2026-12-23, M2 Pro 16 GB, `bonsai-2:4b` Q2_0):**
+
+- Przez ciężki harness OpenCode (~44–49 tys. tokenów promptu): ok. 2–2,5 min na turę, gubi się
+  w ścieżkach/środowisku — nie nadaje się jako agent w pętli.
+- Bezpośrednio przez `/api/chat` (`think: false`, krótki prompt): 4,3–8,6 s na zadanie; **2/4**
+  zadań koderskich przeszło rygorystyczne testy od razu (`cart.py`, `stats.py`), streszczenie
+  `specialists/base.py` zajęło **4,51 s** (104 tokeny), lecz potrafi skracać dokładne nazwy
+  symboli i mylić przypadki brzegowe w parserach.
+
+**Zależność:** WG-017, WG-019 (ukończone).
+
+**Pliki:** `src/windup_gate/specialists/ollama_helper.py` (nowy), `src/windup_gate/config.py`,
+`gate.toml.example`, `tests/test_ollama_helper.py` (nowy), `docs/opencode-handoff.md`.
+
+**Wymagania:**
+
+1. Nowy specjalista `OllamaHelperSpecialist` (`mode="enrich"`) i `OllamaHelperSettings`
+   korzystający wyłącznie z `stdlib` (`urllib.request`, `json`):
+   - domyślnie **wyłączony** w `gate.toml.example` (`enabled = false`),
+   - przyjmuje konfigurację: `model` (np. `"bonsai-2:4b"`), `url` (wyłącznie loopback
+     `http://127.0.0.1:11434` lub `http://localhost:11434` — fail-closed przez walidację
+     `urllib.parse.urlparse`, bez wysyłania promptów w sieć), `timeout_seconds`,
+     `max_input_chars`, `max_output_tokens`, `think = false`.
+2. Bezpieczeństwo danych:
+   - przed wysłaniem do Ollamy przepuszcza tekst przez `telemetry.redact_text()` (albo jawnie
+     odrzuca zbyt duże wejście przez `SpecialistInputError`, bez cichego ucinania),
+   - nigdy nie uruchamia kodu wygenerowanego przez model; zwraca `ContextItem(kind="note",
+     source="ollama_helper", ...)` z wyraźną etykietą modelu (np. `bonsai-2:4b`), żeby
+     duży LLM traktował wynik jako niezweryfikowaną podpowiedź.
+3. Obsługa błędów (bez cichych fallbacków):
+   - brak działającej Ollamy, timeout, HTTP != 200 lub zły JSON → `SpecialistRuntimeError`
+     z konkretną przyczyną,
+   - puste wejście lub przekroczony `max_input_chars` → abstynencja / `SpecialistInputError`.
+4. Rejestracja w `SPECIALIST_KINDS` w `config.py` pod rodzajem `"ollama_helper"`.
+5. **Nie** dodawać zewnętrznych zależności (`requests`, `ollama` SDK).
+
+**Odbiór:** testy jednostkowe na lokalnym mocku HTTP/urllib (poprawne `ContextItem`,
+odrzucenie nie-loopback URL, timeout/niedostępna Ollama → `SpecialistRuntimeError`, puste
+lub za duże wejście, redakcja sekretów, walidacja `gate.toml`), ręczny smoke test na
+działającej Ollamie z `bonsai-2:4b` oraz zielone sprawdzenia z `AGENTS.md`.
+
+## WG-051 — pomiar A/B: czy `ollama_helper` realnie odciąża duży model
+
+**Poziom:** 🟢 Łatwe. **Rozmiar:** 1 mały PR (skrypt pomiarowy + krótki raport).
+
+**Po co:** sprawdzić liczbami, czy streszczenia z małego lokalnego modelu (np. `bonsai-2:4b`)
+**naprawdę** oszczędzają tokeny i czas dużego LLM, czy tylko dodają opóźnienie i przekłamania
+w szczegółach. **Bez tego wyniku nie włączamy `ollama_helper` domyślnie.**
+
+**Zależność:** WG-050.
+
+**Pliki:** `benchmarks/eval_ollama_helper.py` (nowy), `reports/ollama-helper-ab.md` (nowy).
+
+**Wymagania:**
+
+1. Zestaw ok. 10 realnych, **dużych** wejść (np. długi log błędów/testów, rozbudowany
+   `git diff`, dłuższy plik kodu), a nie 60-linijkowe pliki, na których duży model radzi
+   sobie sam lepiej.
+2. Dla każdego przypadku porównać dwa warianty:
+   - **A (baseline):** pełne wejście bez `ollama_helper`,
+   - **B (z `ollama_helper`):** wynik streszczenia z `bonsai-2:4b` (czas, liczba tokenów
+     przed/po, zachowanie dokładnych nazw plików/linii/wyjątków).
+3. Kryterium utrzymania: wyraźna redukcja tokenów wejściowych **bez** utraty kluczowych
+   faktów (nazwy błędów, plików, linii) i przy akceptowalnym narzucie czasu. Jeśli wynik
+   będzie negatywny — jawnie zapisać, że zostaje wyłączony lub do usunięcia.
+
+**Odbiór:** powtarzalny raport JSON/Markdown w `reports/ollama-helper-ab.md` z dokładnymi
+liczbami (czas, tokeny, błędy/halucynacje) i jasnym werdyktem: zostawiamy / ograniczamy do
+dużych wejść / usuwamy.
