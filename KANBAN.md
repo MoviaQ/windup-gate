@@ -18,7 +18,9 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak.
+| ID | Zadanie | Właściciel | Status |
+|---|---|---|---|
+| WG-051 | [Pomiar A/B: czy `ollama_helper` realnie odciąża duży model](docs/tasks.md#wg-051--pomiar-ab-czy-ollama_helper-realnie-odciąża-duży-model) | Mistral Vibe | w toku — skrypt pomiarowy `benchmarks/eval_ollama_helper.py` i raport A/B |
 
 ## Aktualny kierunek (pivot 2026-12-22)
 
@@ -61,7 +63,6 @@ Kolejność priorytetów (**1 zadanie = 1 PR**). Nie wymagają gotowego `anna-gr
 
 | ID | Zadanie (1 PR) | Trudność | Warunek startu |
 |---|---|---|---|
-| WG-051 | [Pomiar A/B: czy `ollama_helper` realnie odciąża duży model na dużych logach i diffach](docs/tasks.md#wg-051--pomiar-ab-czy-ollama_helper-realnie-odciąża-duży-model) | 🟢 Łatwe | Odblokowane po WG-050 (decyzja: zostawić czy wyłączyć/usunąć) |
 | WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | 🔴 Trudne | Po WG-030 i co najmniej jednym z WG-047–WG-049 |
 
 ## Backlog
