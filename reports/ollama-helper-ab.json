@@ -1,0 +1,469 @@
+{
+  "task": "WG-051",
+  "generated_by": "benchmarks/eval_ollama_helper.py",
+  "generated_at": "2026-12-25T23:44:15.138236+00:00",
+  "environment": {
+    "ollama_url": "http://127.0.0.1:11434",
+    "model": "bonsai-2:4b",
+    "model_digest": "93edd652c9326fb1e782c1f54e997ce6a46e2351c763777db0c63b8a51cf6bec",
+    "python": "3.13.5",
+    "platform": "macOS-27.0-arm64-arm-64bit-Mach-O"
+  },
+  "settings": {
+    "max_input_chars": 100000,
+    "timeout_seconds": 600.0,
+    "max_output_tokens": 256,
+    "think": false,
+    "production_defaults": {
+      "max_input_chars": 8000,
+      "timeout_seconds": 15.0,
+      "max_output_tokens": 256
+    }
+  },
+  "cases": [
+    {
+      "case_id": "diff_pr64_daemon_wire",
+      "description": "git diff of merged PR #64 (WG-036 daemon/wire)",
+      "input_sha256": "5651a5cca765ea6e84184149bbb0274fb13c02a1c8af5738fe3b39a1f106dd25",
+      "input_chars_raw": 29901,
+      "status": "measured",
+      "input_chars_redacted": 29900,
+      "B": {
+        "latency_ms": 41876.5,
+        "prompt_eval_count": 8513,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 22882.7,
+        "eval_duration_ms": 18624.2,
+        "total_duration_ms": 41783.0,
+        "done_reason": "length",
+        "summary_chars": 1005,
+        "summary": "The user provided a `diff` (unified patch) comparing two versions of a codebase, specifically focusing on changes to:\n1.  **Kanban Board Context (`KANBAN.md`)**: Updated status and task details for `WG-036` (issues #21, #22, #23, #33), including PR status, peer-review rounds, and test coverage stats.\n2.  **`src/windup_gate/cli.py`**: Added `has_lone_surrogate`, `_dumps_json_safe`, and updated validation/output logic to handle UTF-8 encoding errors for surrogates.\n3.  **`src/windup_gate/server.py`**: Added POSIX-specific flock locking for socket creation and enhanced error handling in socket cleanup and JSON serialization.\n4.  **`src/windup_gate/types.py`**: Refactored `_json_ready` to be iterative (avoiding RecursionError), added depth checking (`MAX_WIRE_JSON_DEPTH`), and integrated surrogate checks into request/decision serialization/deserialization.\n5.  **`tests/test_server.py`**: Added extensive test cases for WG-036 issues, including deep nesting tests, surrogate validation in CLI/text"
+      },
+      "A": {
+        "input_tokens_proxy": 8513,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9699,
+      "facts": {
+        "total": 8,
+        "preserved": 1,
+        "lost_by_model": 7,
+        "lost_by_redaction": 0,
+        "missing": [
+          "OverflowError",
+          "UnicodeEncodeError",
+          "ValueError",
+          "ConfigError",
+          "DatasetError",
+          "OSError",
+          "FileNotFoundError"
+        ],
+        "preservation_ratio": 0.125
+      }
+    },
+    {
+      "case_id": "diff_pr60_ollama_helper",
+      "description": "git diff of merged PR #60 (WG-050 ollama_helper)",
+      "input_sha256": "f078fd222ab4be01b34d763a7aece8055251e42d5683356c5d469d557cb385b7",
+      "input_chars_raw": 26013,
+      "status": "measured",
+      "input_chars_redacted": 25989,
+      "B": {
+        "latency_ms": 37371.2,
+        "prompt_eval_count": 7704,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 22760.8,
+        "eval_duration_ms": 14237.4,
+        "total_duration_ms": 37288.2,
+        "done_reason": "length",
+        "summary_chars": 755,
+        "summary": "```text\ndiff --git a/docs/opencode-handoff.md b/docs/opencode-handoff.md\nindex be3bf00..0dd1460 100644\n--- a/docs/opencode-handoff.md\n+++ b/docs/opencode-handoff.md\n@@ -141,6 +141,17 @@ interfejs powinno zaktualizować tę sekcję):\n   Snippety są redagowane przez `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`.\n   Ustawienia: `max_results`, `max_chars_per_result` (min. 4), `context_radius_lines`,\n   `max_file_size_bytes` (wszystkie pozytywne liczby całkowite).\n+- `OllamaHelperSpecialist(settings=OllamaHelperSettings())`\n+  (`specialists/ollama_helper.py`, `name=\"ollama_helper\"`, `mode=\"enrich\"`): lokalny pomocnik\n+  wywołujący wyłącznie loopbackowe API Ollamy (`http://127.0.0.1:...` lub `http://localhost:...`,\n+  `/api/chat`,"
+      },
+      "A": {
+        "input_tokens_proxy": 7704,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9668,
+      "facts": {
+        "total": 12,
+        "preserved": 0,
+        "lost_by_model": 12,
+        "lost_by_redaction": 0,
+        "missing": [
+          "SpecialistInputError",
+          "SpecialistRuntimeError",
+          "ValueError",
+          "ConfigError",
+          "OverflowError",
+          "HTTPError",
+          "URLError",
+          "HTTPException",
+          "TimeoutError",
+          "OSError",
+          "UnicodeDecodeError",
+          "JSONDecodeError"
+        ],
+        "preservation_ratio": 0.0
+      }
+    },
+    {
+      "case_id": "diff_pr61_select_tests",
+      "description": "git diff of merged PR #61 (WG-048 select_tests)",
+      "input_sha256": "1558574dea6590b8eb9f0f3f3a14197ec55891b2e9f312adb4561e35791a7ddc",
+      "input_chars_raw": 50737,
+      "status": "measured",
+      "input_chars_redacted": 50731,
+      "B": {
+        "latency_ms": 51700.8,
+        "prompt_eval_count": 14948,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 40932.8,
+        "eval_duration_ms": 10106.0,
+        "total_duration_ms": 51641.1,
+        "done_reason": "length",
+        "summary_chars": 662,
+        "summary": "diff --git a/KANBAN.md b/KANBAN.md\nindex f707279..f490522 100644\n--- a/KANBAN.md\n+++ b/KANBAN.md\n@@ -48,7 +48,6 @@ Kolejność priorytetów (**1 zadanie = 1 PR**). Nie wymagają gotowego `anna-gr\n \n | ID | Zadanie (1 PR) | Trudność | Warunek startu |\n |---|---|---|---|\n-| WG-048 | [Specjalista `select_tests` (`mode=\"enrich\"`): dobór testów dla zmienionych plików](docs/tasks.md#wg-048--specjalista-select_tests-modeenrich) | 🟡 Średnie | Można brać od razu |\n | WG-049 | [Specjalista `localize_error` (`mode=\"enrich\"`): parsowanie stack trace i wskazanie linii w repo](docs/tasks.md#wg-049--specjalista-localize_error-modeenrich) | 🟢 Łatwe | Można brać od razu |\n |"
+      },
+      "A": {
+        "input_tokens_proxy": 14948,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9829,
+      "facts": {
+        "total": 11,
+        "preserved": 0,
+        "lost_by_model": 11,
+        "lost_by_redaction": 0,
+        "missing": [
+          "SpecialistInputError",
+          "SpecialistRuntimeError",
+          "IndexError",
+          "EOFError",
+          "OverflowError",
+          "UnpicklingError",
+          "ImportError",
+          "ConfigError",
+          "ValueError",
+          "OSError",
+          "UnicodeError"
+        ],
+        "preservation_ratio": 0.0
+      }
+    },
+    {
+      "case_id": "diff_pr65_localize_error",
+      "description": "git diff of merged PR #65 (WG-049 localize_error)",
+      "input_sha256": "708acf0d7cb056ff80cf02177d6d45a9eae1b0ec3a061ecb4f50ea843880272d",
+      "input_chars_raw": 33852,
+      "status": "measured",
+      "input_chars_redacted": 33845,
+      "B": {
+        "latency_ms": 33273.3,
+        "prompt_eval_count": 10074,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 23886.3,
+        "eval_duration_ms": 9096.7,
+        "total_duration_ms": 33203.8,
+        "done_reason": "length",
+        "summary_chars": 921,
+        "summary": "Here is the summary of the provided diff context note:\n\n**File Changes**\nThe input contains three git diffs involving updates to `KANBAN.md`, `docs/opencode-handoff.md`, `src/windup_gate/config.py`, `src/windup_gate/specialists/localize_error.py`, and `tests/test_localize_error.py`.\n\n### 1. `diff --git a/KANBAN.md b/KANBAN.md`\n*   **Header Change:** Updated the update date from `2026-12-24` to `2026-12-25`.\n*   **Priority Table Update (Lines 59-62):** Modified the priority table content. The row for `WG-049` was expanded to include detailed status information, owner (`OpenCode`), branch (`feat/wg-049-localize-error`), and a comprehensive description of the implementation involving `LocalizeErrorSpecialist`, `LocalizeErrorSettings`, test coverage (84 passed, 673 total pytest), linting (`ruff`, `pyright`), and specific error handling constraints.\n*   **Table Headers:** Reduced header row column count from 5 to"
+      },
+      "A": {
+        "input_tokens_proxy": 10074,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9746,
+      "facts": {
+        "total": 10,
+        "preserved": 0,
+        "lost_by_model": 10,
+        "lost_by_redaction": 0,
+        "missing": [
+          "SyntaxError",
+          "SpecialistRuntimeError",
+          "ValueError",
+          "ConfigError",
+          "SpecialistInputError",
+          "OSError",
+          "UnicodeError",
+          "KeyError",
+          "TypeError",
+          "JSONDecodeError"
+        ],
+        "preservation_ratio": 0.0
+      }
+    },
+    {
+      "case_id": "git_log_p_2",
+      "description": "git log -p -n 2 of 4a15def (real history)",
+      "input_sha256": "76169cb718aaf04bc62604812872d77073b501794c1da5279d5cea66a791f4e2",
+      "input_chars_raw": 37099,
+      "status": "measured",
+      "input_chars_redacted": 37092,
+      "B": {
+        "latency_ms": 34141.8,
+        "prompt_eval_count": 11357,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 25198.9,
+        "eval_duration_ms": 8669.0,
+        "total_duration_ms": 34074.8,
+        "done_reason": "length",
+        "summary_chars": 568,
+        "summary": "commit 4a15defdcb487b40c5b78ea7a56eda3788bbe00a\nAuthor: MoviaQ <166333242+MoviaQ@users.noreply.github.com>\nDate:   Sat Dec 26 08:30:17 2026 +0900\n\n    feat: add localize_error enrich specialist (WG-049) (#65)\n    \n    * feat: add localize_error enrich specialist (WG-049)\n    \n    * fix: handle qualified exception names and per-source tracebacks (WG-049)\n\ndiff --git a/KANBAN.md b/KANBAN.md\nindex 1041390..98a4126 100644\n--- a/KANBAN.md\n+++ b/KANBAN.md\n@@ -1,6 +1,6 @@\n # WindUp Gate — tablica zadań\n \n-Aktualizacja: 2026-12-24. Źródło prawdy o statusie i właścicielu"
+      },
+      "A": {
+        "input_tokens_proxy": 11357,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9775,
+      "facts": {
+        "total": 11,
+        "preserved": 0,
+        "lost_by_model": 11,
+        "lost_by_redaction": 0,
+        "missing": [
+          "SyntaxError",
+          "SpecialistRuntimeError",
+          "ValueError",
+          "ConfigError",
+          "SpecialistInputError",
+          "OSError",
+          "UnicodeError",
+          "KeyError",
+          "TypeError",
+          "JSONDecodeError",
+          "OverflowError"
+        ],
+        "preservation_ratio": 0.0
+      }
+    },
+    {
+      "case_id": "pytest_full_log",
+      "description": "full pytest run (exit 1) with coverage report",
+      "input_sha256": "4aae93090b8f2d9f06a7f3721c98ff906bb166061cc75ec1c58ace65a4e528fb",
+      "input_chars_raw": 17013,
+      "status": "measured",
+      "input_chars_redacted": 16940,
+      "B": {
+        "latency_ms": 21102.6,
+        "prompt_eval_count": 5443,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 11400.1,
+        "eval_duration_ms": 9458.3,
+        "total_duration_ms": 21038.5,
+        "done_reason": "length",
+        "summary_chars": 871,
+        "summary": "```json\n{\n  \"summary\": \"Test suite ran with 4 failures: one dataset validation error due to line count mismatch, and three FileNotFoundError crashes reading test records from paths that do not exist.\",\n  \"failures\": [\n    {\n      \"filename\": \"tests/test_eval_enrich.py\",\n      \"line_number\": 55,\n      \"error_name\": \"EvalDatasetError\",\n      \"error_message\": \"[REDACTED_PATH] Systems/Private_Coding_Projects/windup-gate/data/eval_enrich/tasks.jsonl:55: expected_lines src/windup_gate/specialists/intent.py:33-136 exceeds file length (131 lines)\",\n      \"context\": \"Task 'tests' defined line ranges 33-136 but file has only 131 lines\",\n      \"path_details\": {\n        \"file\": \"/[REDACTED_PATH] Systems/Private_Coding_Projects/windup-gate/data/eval_enrich/tasks.jsonl\",\n        \"repo_root\": \"/[REDACTED_PATH] Systems/Private_CodingProjects/windup-gate\"\n      }\n    },\n    {"
+      },
+      "A": {
+        "input_tokens_proxy": 5443,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.953,
+      "facts": {
+        "total": 13,
+        "preserved": 3,
+        "lost_by_model": 10,
+        "lost_by_redaction": 0,
+        "missing": [
+          "JSONDecodeError",
+          "AssertionError",
+          "tests/test_eval_enrich.py:28",
+          "benchmarks/eval_enrich.py:185",
+          "tests/test_hook_script.py:75",
+          "local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/pathlib/_local.py:546",
+          "local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/pathlib/_abc.py:632",
+          "local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/pathlib/_local.py:537",
+          "tests/test_hook_script.py:122",
+          "tests/test_hook_script.py:135"
+        ],
+        "preservation_ratio": 0.2308
+      }
+    },
+    {
+      "case_id": "src_server_py",
+      "description": "full source file src/windup_gate/server.py",
+      "input_sha256": "c50ad8abd2947e22d3629284f417731a93ba1cd5867aa4f89de4194a98188f78",
+      "input_chars_raw": 24875,
+      "status": "measured",
+      "input_chars_redacted": 24945,
+      "B": {
+        "latency_ms": 23937.4,
+        "prompt_eval_count": 6190,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 14532.0,
+        "eval_duration_ms": 9214.7,
+        "total_duration_ms": 23883.4,
+        "done_reason": "length",
+        "summary_chars": 1074,
+        "summary": "This context note describes a Python script (`windup-gate` related) implementing a secure, local-only HTTP and Unix-socket server that serves a preflight system for router routing decisions. Key details include:\n\n**Functionality**:\n- Serves only on `127.0.0.1`, `localhost`, or local Unix sockets (never network exposure).\n- Loads a `BuiltGate` with lazy-warmed specialists in memory.\n- Supports HTTP POST `/preflight` for preflight checks and HTTP GET `/health` for health checks.\n- Uses `Bearer` token auth via HTTP headers; Unix sockets rely on permissions (0o600).\n\n**Security & Validation**:\n- Rejects non-loopback hosts, credentials in URLs, malformed JSON, non-finite floats, and invalid timeouts.\n- Implements `strict_json` parsing with custom `reject_json_constant` and `_parse_finite_float`.\n- Prevents TOCTOU races via flock locks on Unix sockets across processes.\n- Validates content length (max 512KB for responses, configurable per request) and body size limits.\n\n**Architecture**:\n- `GateService`: Core logic with thread-safe locking (`lock_timeout` default 5"
+      },
+      "A": {
+        "input_tokens_proxy": 6190,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9586,
+      "facts": {
+        "total": 17,
+        "preserved": 0,
+        "lost_by_model": 17,
+        "lost_by_redaction": 0,
+        "missing": [
+          "SpecialistError",
+          "ValueError",
+          "UnicodeEncodeError",
+          "DaemonBusyError",
+          "RuntimeError",
+          "BrokenPipeError",
+          "ConnectionResetError",
+          "UnicodeDecodeError",
+          "JSONDecodeError",
+          "RecursionError",
+          "ConnectionRefusedError",
+          "FileNotFoundError",
+          "OSError",
+          "PermissionError",
+          "TypeError",
+          "HTTPException",
+          "TimeoutError"
+        ],
+        "preservation_ratio": 0.0
+      }
+    },
+    {
+      "case_id": "src_cli_py",
+      "description": "full source file src/windup_gate/cli.py",
+      "input_sha256": "4b8a5e3cd4e595eb897fdfa133e971bfcf614188672d65baec97e1410c5a6fa1",
+      "input_chars_raw": 20434,
+      "status": "measured",
+      "input_chars_redacted": 20430,
+      "B": {
+        "latency_ms": 19571.9,
+        "prompt_eval_count": 5053,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 11220.4,
+        "eval_duration_ms": 8187.3,
+        "total_duration_ms": 19518.9,
+        "done_reason": "length",
+        "summary_chars": 1030,
+        "summary": "```text\nCLI output is pure JSON on stdout; operational errors go to stderr.\n\nimport argparse\nimport json\nimport re\nimport sys\nimport threading\nfrom dataclasses import replace\nfrom pathlib import Path\nfrom typing import Any\n\nfrom windup_gate.config import (\n    DEFAULT_ROUTER_MODEL,\n    ConfigError,\n    GateConfig,\n    LanguageSettings,\n    SpecialistConfig,\n    build_gate,\n    load_config,\n)\nfrom windup_gate.data import DatasetError\nfrom windup_gate.server import (\n    DEFAULT_CLIENT_TIMEOUT,\n    DEFAULT_HOST,\n    DEFAULT_PORT,\n    DEFAULT_REQUEST_TIMEOUT,\n    create_server,\n    preflight_via_daemon,\n    read_auth_token,\n    serve_until_signal,\n)\nfrom windup_gate.specialists.language import WindupLanguageSpecialist\nfrom windup_gate.telemetry import (\n    DEFAULT_EXPORT_PATH,\n    DEFAULT_LOG_PATH,\n    DEFAULT_SOURCE,\n    TelemetryLogger,\n    export_samples,\n    redact_text,\n)\nfrom windup_gate.types import Decision, Request, has_lone_surrogate, serialize_decision\n\n_BACKTICK_RUN = re.compile(r\"`+\")\n_POLICY_FLAG_SPECS:"
+      },
+      "A": {
+        "input_tokens_proxy": 5053,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9493,
+      "facts": {
+        "total": 5,
+        "preserved": 2,
+        "lost_by_model": 3,
+        "lost_by_redaction": 0,
+        "missing": [
+          "UnicodeEncodeError",
+          "ValueError",
+          "OSError"
+        ],
+        "preservation_ratio": 0.4
+      }
+    },
+    {
+      "case_id": "src_config_py",
+      "description": "full source file src/windup_gate/config.py",
+      "input_sha256": "30c471490317f37cb425601aeb94d29e452b9d0017a5b0482034aae550cf9870",
+      "input_chars_raw": 20200,
+      "status": "measured",
+      "input_chars_redacted": 20199,
+      "B": {
+        "latency_ms": 17324.8,
+        "prompt_eval_count": 4964,
+        "eval_count": 171,
+        "prompt_eval_duration_ms": 10664.7,
+        "eval_duration_ms": 6497.4,
+        "total_duration_ms": 17265.8,
+        "done_reason": "stop",
+        "summary_chars": 548,
+        "summary": "```toml\nrouter:\n  kind: tfidf\n  model: models/intent.joblib\n\npolicy:\n  min_score: 0.8\n  max_chars: 512\n\nspecialists:\n  - label: windup_language\n    kind: windup_language\n    enabled: true\n    model: models/language.weights\n\n  - label: tool_hints\n    kind: tool_hints\n    catalog: tools/catalog.json\n    threshold: 0.7\n```\n\n**Line Numbers:** `router` starts at line 3, `policy` at line 11, `specialists` at line 23. The second specialist entry is on lines 30-34.\n\n**Errors:** None provided in the context note; assuming valid input for this summary."
+      },
+      "A": {
+        "input_tokens_proxy": 4964,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9656,
+      "facts": {
+        "total": 6,
+        "preserved": 0,
+        "lost_by_model": 6,
+        "lost_by_redaction": 0,
+        "missing": [
+          "ConfigError",
+          "ValueError",
+          "OSError",
+          "UnicodeError",
+          "TOMLDecodeError",
+          "ModelError"
+        ],
+        "preservation_ratio": 0.0
+      }
+    },
+    {
+      "case_id": "src_ollama_helper_py",
+      "description": "full source file src/windup_gate/specialists/ollama_helper.py",
+      "input_sha256": "840c1c71153bd7ba2fbd0eb1ef333dbecbbb542dfb76db4fc4096ed2f1a4956d",
+      "input_chars_raw": 8860,
+      "status": "measured",
+      "input_chars_redacted": 8859,
+      "B": {
+        "latency_ms": 13525.2,
+        "prompt_eval_count": 2210,
+        "eval_count": 256,
+        "prompt_eval_duration_ms": 4886.2,
+        "eval_duration_ms": 8481.0,
+        "total_duration_ms": 13475.7,
+        "done_reason": "length",
+        "summary_chars": 1003,
+        "summary": "```text\nContext: Enrich specialist calls a local loopback Ollama server for short helper notes.\n\nInput Data:\n- File path: Not provided (code snippet only).\n- Line numbers: 1 through 260 (estimated based on structure).\n- Error names: SpecialistInputError, SpecialistRuntimeError.\n\nKey Functions:\n- _validate_loopback_url: Validates Ollama URL scheme (http), host (127.0.0.1 or localhost), no credentials, bare origin.\n- OllamaHelperSettings: Dataclass for settings (model, url, timeout, etc.) with validation logic.\n- _NoRedirectHandler: Custom HTTPRedirectHandler raising SpecialistRuntimeError on redirects.\n- _build_input_text: Concatenates request text and target text if both exist.\n- _call_ollama_chat: Sends POST request to Ollama chat endpoint, handles JSON parsing, validates response structure.\n\nSystem Prompt: \"You are a concise local helper preparing an unverified context note for another LLM...\"\n\nUsage:\n- Specialist runs on local machine calling Ollama at http://127.0.0.1:11434 (default)."
+      },
+      "A": {
+        "input_tokens_proxy": 2210,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.8842,
+      "facts": {
+        "total": 11,
+        "preserved": 2,
+        "lost_by_model": 9,
+        "lost_by_redaction": 0,
+        "missing": [
+          "ValueError",
+          "OverflowError",
+          "HTTPError",
+          "URLError",
+          "HTTPException",
+          "TimeoutError",
+          "OSError",
+          "UnicodeDecodeError",
+          "JSONDecodeError"
+        ],
+        "preservation_ratio": 0.1818
+      }
+    }
+  ],
+  "aggregate": {
+    "cases_total": 10,
+    "cases_measured": 10,
+    "mean_token_reduction_ratio": 0.9582,
+    "mean_fact_preservation_ratio": 0.0938,
+    "mean_B_latency_ms": 29382.5,
+    "total_B_latency_ms": 293825.5
+  },
+  "specialist_smoke": {
+    "status": "ok",
+    "case_id": "src_ollama_helper_py",
+    "accepted": true,
+    "reason": "ollama_enriched",
+    "latency_ms": 9578.4,
+    "note_chars": 937,
+    "model_version": "ollama:bonsai-2:4b"
+  },
+  "measured": true
+}
