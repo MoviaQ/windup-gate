@@ -5,7 +5,6 @@ Uses only the Python standard library. The server binds exclusively to
 keeps the loaded router and lazily warmed specialists in memory.
 """
 
-import contextlib
 import hmac
 import http.client
 import json
@@ -420,11 +419,9 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
                     f"windup-gate daemon socket cleanup warning: {type(exc).__name__}: {exc}",
                     file=sys.stderr,
                 )
-        # Clean up the lock file (best-effort; another daemon may hold it).
-        if os.name == "posix":
-            lock_path = Path(str(self.socket_path) + ".lock")
-            with contextlib.suppress(OSError):
-                lock_path.unlink()
+        # NOTE: the .lock file is intentionally NOT deleted here. It is a shared
+        # flock anchor; removing it would let a new daemon create a different
+        # inode and lock a different file, breaking mutual exclusion.
 
 
 def create_server(

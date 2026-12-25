@@ -1205,3 +1205,145 @@ def test_concurrent_unix_socket_bind_only_one_succeeds():
             lock_path.unlink()
         if sock_path.exists():
             sock_path.unlink()
+
+
+# === WG-036 round 2: fixes for reviewer defects ===
+
+
+def test_dumps_json_safe_catches_surrogate_at_encode_time(capsys):
+    """Reviewer #1: _dumps_json_safe must detect non-UTF-8-encodable output early."""
+    from windup_gate.cli import _dumps_json_safe
+
+    # json.dumps with ensure_ascii=False returns a string with the surrogate;
+    # the error only surfaces when encoding to UTF-8.
+    result = _dumps_json_safe({"text": "hi \ud800 there"})
+    # Should have fallen back to ensure_ascii=True, so the surrogate is escaped.
+    assert "\\ud800" in result or "surrogate" not in result
+    # The result must be valid UTF-8 encodable.
+    result.encode("utf-8")  # should not raise
+
+
+def test_write_json_output_handles_surrogate(tmp_path):
+    """Reviewer #1: _write_json_output must not crash on surrogate-containing payloads."""
+    from windup_gate.cli import _write_json_output
+
+    output_path = tmp_path / "out.json"
+    _write_json_output({"text": "hi \ud800 there"}, output_path)
+    content = output_path.read_text(encoding="utf-8")
+    # Must be valid UTF-8 (surrogate escaped or removed).
+    assert "\\ud800" in content or "\ud800" not in content
+
+
+def test_deserialize_request_rejects_surrogate_in_extra():
+    """Reviewer #2: deserialize_request must reject lone surrogates anywhere in extra."""
+    from windup_gate.types import deserialize_request
+
+    with pytest.raises(ValueError, match="surrogate"):
+        deserialize_request({"text": "hi", "extra": {"x": "hi \ud800"}})
+    with pytest.raises(ValueError, match="surrogate"):
+        deserialize_request({"text": "hi", "extra": {"\ud800": "value"}})  # surrogate in key
+    with pytest.raises(ValueError, match="surrogate"):
+        deserialize_request({"text": "hi", "extra": {"nested": {"deep": ["\ud800"]}}})
+
+
+def test_deserialize_decision_rejects_surrogate_in_result():
+    """Reviewer #2: deserialize_decision must reject lone surrogates in result."""
+    from windup_gate.types import Request, deserialize_decision
+
+    req = Request(text="hi")
+    base_payload = {
+        "route": "local",
+        "reason": "test",
+        "handler": None,
+        "completed": True,
+        "prediction": None,
+        "context": [],
+        "error": None,
+    }
+    with pytest.raises(ValueError, match="surrogate"):
+        deserialize_decision(
+            {**base_payload, "result": {"x": "hi \ud800"}},
+            req,
+        )
+    with pytest.raises(ValueError, match="surrogate"):
+        deserialize_decision(
+            {**base_payload, "result": {"\ud800": "value"}},
+            req,
+        )
+
+
+def test_deserialize_decision_rejects_deeply_nested_result():
+    """Reviewer #3: deserialize_decision must reject deeply nested result (depth check)."""
+    from windup_gate.types import Request, deserialize_decision
+
+    req = Request(text="hi")
+    deep: Any = "leaf"
+    for _ in range(200):
+        deep = {"nested": deep}
+    payload = {
+        "route": "local",
+        "reason": "test",
+        "handler": None,
+        "completed": True,
+        "prediction": None,
+        "context": [],
+        "error": None,
+        "result": {"x": deep},
+    }
+    with pytest.raises(ValueError, match="depth"):
+        deserialize_decision(payload, req)
+
+
+def test_serialize_request_handles_deep_extra_without_recursion_error():
+    """Reviewer #3: serialize_request must not hit RecursionError from asdict()."""
+    from windup_gate.types import Request, serialize_request
+
+    deep: Any = "leaf"
+    for _ in range(2000):
+        deep = [deep]
+    req = Request(text="hi", extra={"x": deep})
+    # Should not raise RecursionError.
+    result = serialize_request(req)
+    assert isinstance(result, dict)
+    assert "extra" in result
+
+
+def test_serialize_decision_handles_deep_result_without_recursion_error():
+    """Reviewer #3: serialize_decision must not hit RecursionError from asdict()."""
+    from windup_gate.types import Decision, Request, serialize_decision
+
+    deep: Any = "leaf"
+    for _ in range(2000):
+        deep = [deep]
+    req = Request(text="hi")
+    decision = Decision(
+        request=req,
+        route="local",
+        reason="test",
+        completed=True,
+        result={"x": deep},
+    )
+    # Should not raise RecursionError.
+    result = serialize_decision(decision)
+    assert isinstance(result, dict)
+    assert "result" in result
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock requires POSIX")
+def test_lock_file_not_deleted_on_server_close():
+    """Reviewer #4: server_close must NOT delete the .lock file (breaks flock)."""
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="wg-") as short_dir:
+        sock_path = Path(short_dir) / "g.sock"
+        lock_path = Path(str(sock_path) + ".lock")
+
+        server = create_server(built, socket_path=sock_path)
+        assert lock_path.exists(), "Lock file should exist after server creation"
+        server.server_close()
+        assert lock_path.exists(), "Lock file must NOT be deleted by server_close()"
+
+        # Cleanup.
+        if lock_path.exists():
+            lock_path.unlink()
+        if sock_path.exists():
+            sock_path.unlink()

@@ -208,9 +208,11 @@ def _cmd_train(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
 
 
 def _dumps_json_safe(payload: Any, *, indent: int | None = None) -> str:
-    """Serialize to JSON, falling back to ASCII escaping on UnicodeEncodeError."""
+    """Serialize to JSON, falling back to ASCII escaping if result is not UTF-8 encodable."""
+    text = json.dumps(payload, ensure_ascii=False, indent=indent, allow_nan=False)
     try:
-        return json.dumps(payload, ensure_ascii=False, indent=indent, allow_nan=False)
+        text.encode("utf-8")
+        return text
     except UnicodeEncodeError:
         return json.dumps(payload, ensure_ascii=True, indent=indent, allow_nan=False)
 
@@ -269,6 +271,10 @@ def _cmd_preflight(
                 f"--{field_name.replace('_', '-')} contains a lone surrogate (invalid UTF-16); "
                 "pass valid UTF-8 text"
             )
+    if args.workspace is not None and has_lone_surrogate(str(args.workspace)):
+        raise ValueError(
+            "--workspace contains a lone surrogate (invalid UTF-16); pass a valid UTF-8 path"
+        )
     request = Request(
         text=args.text,
         target_text=args.target_text,
