@@ -16,7 +16,7 @@ DEFAULT_CONTEXT_RADIUS_LINES = 5
 DEFAULT_MAX_FILE_SIZE_BYTES = 200_000
 
 _FRAME_PATTERN = re.compile(r"""File ["']([^"'\r\n]+)["'], line (\d+), in ([^\r\n]+)""")
-_EXCEPTION_PATTERN = re.compile(r"^([A-Z][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)(?::.*)?$")
+_EXCEPTION_PATTERN = re.compile(r"^((?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*)(?::.*)?$")
 _CHAIN_MARKERS = (
     "Traceback ",
     "During handling ",
@@ -189,22 +189,22 @@ class LocalizeErrorSpecialist:
         sources = [request.text]
         if request.target_text:
             sources.append(request.target_text)
-        frames: list[tuple[str, int, str]] = []
-        exception_name: str | None = None
+        frames: list[tuple[str, int, str, str | None]] = []
         for source in sources:
             source_frames = _extract_frames(source)
             if not source_frames:
                 continue
-            frames.extend(source_frames)
-            found_exception = _extract_exception_name(source)
-            if found_exception is not None:
-                exception_name = found_exception
+            source_exception = _extract_exception_name(source)
+            frames.extend(
+                (raw_path, line_number, function, source_exception)
+                for raw_path, line_number, function in source_frames
+            )
         if not frames:
             return _abstain(self.name, self.mode, "no_traceback", start)
 
         items: list[ContextItem] = []
         seen: set[tuple[tuple[str, ...], int]] = set()
-        for raw_path, line_number, function in frames:
+        for raw_path, line_number, function, exception_name in frames:
             local = _resolve_local_frame(raw_path, workspace_root)
             if local is None:
                 continue

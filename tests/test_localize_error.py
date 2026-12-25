@@ -267,6 +267,39 @@ def test_localize_error_handles_missing_exception_line_and_chained_trace(tmp_pat
     assert "TypeError" in chained_outcome.context[1].content
 
 
+def test_localize_error_keeps_qualified_exception_name(tmp_path):
+    workspace = tmp_path / "repo"
+    _write(workspace, "pkg/app.py", _numbered_source())
+    trace = _traceback(
+        ("pkg/app.py", 2, "main"),
+        exception="json.decoder.JSONDecodeError: Expecting value",
+    )
+
+    outcome = LocalizeErrorSpecialist().run(Request(trace, workspace=workspace))
+
+    assert outcome.accepted is True
+    assert "Exception: json.decoder.JSONDecodeError at line 2 in main" in (
+        outcome.context[0].content
+    )
+
+
+def test_localize_error_keeps_exception_name_per_source(tmp_path):
+    workspace = tmp_path / "repo"
+    _write(workspace, "pkg/a.py", _numbered_source())
+    _write(workspace, "pkg/b.py", _numbered_source())
+    text_trace = _traceback(("pkg/a.py", 1, "fa"), exception="ValueError: first")
+    target_trace = _traceback(("pkg/b.py", 2, "fb"), exception="KeyError: second")
+
+    outcome = LocalizeErrorSpecialist().run(
+        Request(text_trace, target_text=target_trace, workspace=workspace)
+    )
+
+    assert outcome.accepted is True
+    assert len(outcome.context) == 2
+    assert "Exception: ValueError at line 1 in fa" in outcome.context[0].content
+    assert "Exception: KeyError at line 2 in fb" in outcome.context[1].content
+
+
 def test_localize_error_redacts_secrets_in_snippet(tmp_path):
     workspace = tmp_path / "repo"
     _write(workspace, "pkg/app.py", 'API_KEY = "sk-1234567890abcdef"\nvalue = 1\n')
