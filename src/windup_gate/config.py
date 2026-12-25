@@ -14,6 +14,7 @@ from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.router import HybridRouter, KeywordRuleRouter
 from windup_gate.specialists.base import LocalSpecialist
+from windup_gate.specialists.localize_error import LocalizeErrorSettings
 from windup_gate.specialists.ollama_helper import OllamaHelperSettings
 from windup_gate.specialists.repo_context import RepoContextSettings
 from windup_gate.specialists.search_code import SearchCodeSettings
@@ -81,6 +82,7 @@ SpecialistSettings = (
     | ToolHintsSettings
     | RepoContextSettings
     | SearchCodeSettings
+    | LocalizeErrorSettings
     | OllamaHelperSettings
     | SelectTestsSettings
 )
@@ -209,6 +211,31 @@ def _build_search_code(spec: SpecialistConfig) -> LocalSpecialist:
     return SearchCodeSpecialist(settings)
 
 
+def _parse_localize_error(
+    section: str, table: Mapping[str, Any], base_dir: Path
+) -> LocalizeErrorSettings:
+    del base_dir
+    try:
+        return LocalizeErrorSettings(
+            **{
+                key: table[key]
+                for key in ("max_results", "context_radius_lines", "max_file_size_bytes")
+                if key in table
+            }
+        )
+    except ValueError as exc:
+        raise ConfigError(f"{section}: {exc}") from exc
+
+
+def _build_localize_error(spec: SpecialistConfig) -> LocalSpecialist:
+    settings = spec.settings
+    if not isinstance(settings, LocalizeErrorSettings):
+        raise ConfigError(f"[specialists.{spec.label}] has invalid localize_error settings")
+    from windup_gate.specialists.localize_error import LocalizeErrorSpecialist
+
+    return LocalizeErrorSpecialist(settings)
+
+
 def _parse_ollama_helper(
     section: str, table: Mapping[str, Any], base_dir: Path
 ) -> OllamaHelperSettings:
@@ -296,6 +323,11 @@ SPECIALIST_KINDS: dict[str, SpecialistKind] = {
         frozenset({"max_results", "timeout_sec", "max_file_size_bytes"}),
         _parse_select_tests,
         _build_select_tests,
+    ),
+    "localize_error": SpecialistKind(
+        frozenset({"max_results", "context_radius_lines", "max_file_size_bytes"}),
+        _parse_localize_error,
+        _build_localize_error,
     ),
 }
 

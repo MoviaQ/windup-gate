@@ -1,6 +1,6 @@
 # WindUp Gate — tablica zadań
 
-Aktualizacja: 2026-12-24. Źródło prawdy o statusie i właścicielu pracy.
+Aktualizacja: 2026-12-25. Źródło prawdy o statusie i właścicielu pracy.
 
 Cel i granice systemu: [zakres projektu](docs/project-scope.md).
 Plan przebudowy v2 (Pre-Router przed LLM): [plan v2](plans/v2-prerouter-architecture.md).
@@ -61,7 +61,6 @@ Kolejność priorytetów (**1 zadanie = 1 PR**). Nie wymagają gotowego `anna-gr
 
 | ID | Zadanie (1 PR) | Trudność | Warunek startu |
 |---|---|---|---|
-| WG-049 | [Specjalista `localize_error` (`mode="enrich"`): parsowanie stack trace i wskazanie linii w repo](docs/tasks.md#wg-049--specjalista-localize_error-modeenrich) | 🟢 Łatwe | Można brać od razu |
 | WG-051 | [Pomiar A/B: czy `ollama_helper` realnie odciąża duży model na dużych logach i diffach](docs/tasks.md#wg-051--pomiar-ab-czy-ollama_helper-realnie-odciąża-duży-model) | 🟢 Łatwe | Odblokowane po WG-050 (decyzja: zostawić czy wyłączyć/usunąć) |
 | WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | 🔴 Trudne | Po WG-030 i co najmniej jednym z WG-047–WG-049 |
 
@@ -89,6 +88,7 @@ prawdziwych danych ani budowy specjalistów `enrich`.
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
+| WG-049 | Specjalista `localize_error` (`mode="enrich"`): parsowanie stack trace i wskazanie linii w repo | OpenCode | Gałąź `feat/wg-049-localize-error`. Nowy `specialists/localize_error.py` (`LocalizeErrorSpecialist`, `LocalizeErrorSettings`, `mode="enrich"`, read-only): ramki `File "...", line N, in ...` z `request.text`/`target_text`, tylko pliki w `request.workspace` (stdlib/`site-packages`, nieistniejące pliki, linie poza zakresem i uciekające symlinki odrzucane fail-closed), wrażliwe pliki przez filtry `workspace.py`, `ContextItem(kind="file_slice", source="localize_error", path, start_line, end_line, content)` z nazwą wyjątku i numerowanymi liniami ±5, redakcja sekretów; abstynencje `no_traceback`/`no_local_frames`. Rejestracja `localize_error` w `SPECIALIST_KINDS` (`config.py`), kontrakt w `docs/opencode-handoff.md`, testy w `tests/test_localize_error.py`. Sprawdzenia: `tests/test_localize_error.py tests/test_config.py` → 82 passed; pełny pytest → 671 passed, 1 skipped, 3 znane wcześniejsze błędy `tests/test_hook_script.py` (te same na `main`), pokrycie 93,19%; `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: regex wymaga ramek z `, line N, in ...` (bez ramek `SyntaxError` bez `in`); pliki większe niż `max_file_size_bytes` są pomijane; końcowy `test` nieoceniany. |
 | WG-026 | Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie | Claude Code | Gałąź `feat/wg-026-tool-hints` (draft PR). Nowy `specialists/tool_hints.py` (`ToolHintsSpecialist`: leniwe wczytanie katalogu, `ContextItem(kind="tool_hint", source="tool_hints")`, abstynencja `no_matching_tool`, błędy katalogu → `SpecialistRuntimeError`), `config.py` z rodzajem `tool_hints` (`catalog` wymagany i względny do `gate.toml`, `threshold`, `max_candidates`, klucze sprawdzane per rodzaj), budżet `Policy` liczy `content + source + path` (`context_item_chars`). Testy w `tests/test_tool_hints.py`. Sprawdzenia: 302 passed, 1 skipped (pokrycie 93%), `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: `score` to liczba dopasowanych słów kluczowych, nie prawdopodobieństwo; końcowy `test` nie był oceniany. |
 | WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | PR #14. Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. |
 | WG-046 | Zbiór 80 realnych zadań koderskich do oceny `enrich` (lokalne pliki nieśledzone) | Antigravity | Lokalne nieśledzone pliki: `data/eval_enrich/tasks.jsonl` (80 zadań: po 20 dla `search`, `tests`, `error`, `overview`), `benchmarks/eval_enrich.py`, `tests/test_eval_enrich.py` (niezcommitowane na `main`). |

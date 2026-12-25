@@ -168,6 +168,20 @@ interfejs powinno zaktualizować tę sekcję):
   ignorowane katalogi, wrażliwe nazwy i symlinki uciekające poza `workspace`. Brak zmian po
   filtracji → abstynencja `no_changed_files`; brak powiązanych testów → `no_related_tests`.
   Ustawienia: `max_results`, `timeout_sec` (skończony dodatni), `max_file_size_bytes`.
+- `LocalizeErrorSpecialist(settings=LocalizeErrorSettings())`
+  (`specialists/localize_error.py`, `name="localize_error"`, `mode="enrich"`): read-only
+  parsowanie ramek stack trace'a Pythona (`File "...", line N, in ...`) z `request.text` lub
+  `request.target_text` i wskazanie lokalnych ramek w `request.workspace`
+  (`ContextItem(kind="file_slice", source="localize_error", path=..., start_line, end_line,
+  content=<nagłówek z nazwą wyjątku i numerowane linie wokół błędu>)`). `can_handle()` wymaga
+  istniejącego katalogu `request.workspace` (`workspace_required` / `workspace_not_found`).
+  Ramki spoza `workspace` (stdlib, `site-packages`), nieistniejące pliki, linie poza zakresem
+  i symlinki uciekające poza `workspace` są odrzucane fail-closed; filtry
+  `specialists/workspace.py` pomijają wrażliwe pliki (`.env*`, `*.pem`, `*.key`,
+  `data/private/`). Brak tracebacka → abstynencja `no_traceback`; brak lokalnych ramek →
+  `no_local_frames`. Snippety są redagowane przez
+  `telemetry.redact_text(..., redact_secrets=True, redact_paths=False)`. Ustawienia:
+  `max_results`, `context_radius_lines`, `max_file_size_bytes`.
 - `Policy(min_score=0.6, min_margin=0.15, enrich_min_score=None, enrich_min_margin=None,
   max_chars=20000, max_context_chars=12000, max_context_items=10, fallback_label="other",
   allowed_labels=None)` — surowsze progi dla `solve`/`assist`, łagodniejsze dla `enrich`
@@ -203,12 +217,14 @@ interfejs powinno zaktualizować tę sekcję):
   `RepoContextSettings(max_depth, max_files, include_git, timeout_sec)` dla `repo_context`,
   `SearchCodeSettings(max_results, max_chars_per_result, context_radius_lines,
   max_file_size_bytes)` dla `search_code` (`max_chars_per_result` ≥ 4),
-  `SelectTestsSettings(max_results, timeout_sec, max_file_size_bytes)` dla `select_tests` oraz
+  `SelectTestsSettings(max_results, timeout_sec, max_file_size_bytes)` dla `select_tests`,
+  `LocalizeErrorSettings(max_results, context_radius_lines, max_file_size_bytes)` dla
+  `localize_error` oraz
   `OllamaHelperSettings(model, url, timeout_seconds, max_input_chars, max_output_tokens,
   think)` dla `ollama_helper` (`url` wyłącznie loopback `http://127.0.0.1`/`http://localhost`). Wspólne filtry
   bezpieczeństwa workspace (`IGNORED_DIRS`, `SENSITIVE_NAME_PATTERNS`, `is_ignored_relpath`,
   `is_within_workspace`) znajdują się w `specialists/workspace.py` i są importowane przez
-  `repo_context`, `search_code`, `select_tests` oraz `ollama_helper`. Każde ustawienia podają
+  `repo_context`, `search_code`, `select_tests`, `localize_error` oraz `ollama_helper`. Każde ustawienia podają
   `check_files()`, które wywołuje `doctor`. Klucz spoza rodzaju jest odrzucany jako `Unknown keys`;
   sekcja `[specialists.<etykieta>]` musi używać etykiety routera, np. `translate`;
   leniwy import ciężkich zależności), `build_gate(config, *, policy_overrides=None) -> BuiltGate`
