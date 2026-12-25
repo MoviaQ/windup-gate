@@ -5,6 +5,7 @@ Uses only the Python standard library. The server binds exclusively to
 keeps the loaded router and lazily warmed specialists in memory.
 """
 
+import contextlib
 import hmac
 import http.client
 import json
@@ -16,6 +17,9 @@ import socketserver
 import stat
 import sys
 import threading
+
+if os.name == "posix":
+    import fcntl
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -63,7 +67,12 @@ def _loads_strict_json(raw: bytes) -> Any:
 
 
 def _dumps_strict_json(payload: Any) -> bytes:
-    return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    try:
+        return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except UnicodeEncodeError:
+        # Lone surrogates or other non-UTF-8 encodable characters: fall back to
+        # ASCII escaping so the response is always valid UTF-8 JSON.
+        return json.dumps(payload, ensure_ascii=True, allow_nan=False).encode("utf-8")
 
 
 def validate_loopback_host(host: str) -> str:
@@ -357,6 +366,24 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
         self.socket_path = Path(socket_path)
         self._socket_inode: int | None = None
         self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        handler = _make_handler(service, request_timeout, require_loopback_host=False)
+
+        if os.name == "posix":
+            # Serialize check/unlink/bind across processes to avoid TOCTOU races
+            # where two daemons both find a stale socket and the second unlinks
+            # the first one's live socket.
+            lock_path = Path(str(self.socket_path) + ".lock")
+            lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                self._bind_unix_socket(handler)
+            finally:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                os.close(lock_fd)
+        else:
+            self._bind_unix_socket(handler)
+
+    def _bind_unix_socket(self, handler: type[BaseHTTPRequestHandler]) -> None:
         if self.socket_path.exists() or self.socket_path.is_symlink():
             mode = os.lstat(self.socket_path).st_mode
             if not stat.S_ISSOCK(mode):
@@ -366,7 +393,6 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
                     f"Another daemon is already listening on socket: {self.socket_path}"
                 )
             self.socket_path.unlink()
-        handler = _make_handler(service, request_timeout, require_loopback_host=False)
         # Restrict umask around bind() to avoid any world-accessible permission window.
         old_umask = os.umask(0o177)
         try:
@@ -382,19 +408,23 @@ class GateUnixServer(socketserver.ThreadingUnixStreamServer):
 
     def server_close(self) -> None:
         super().server_close()
-        if self._socket_inode is None:
-            return
-        try:
-            st = os.lstat(self.socket_path)
-            if stat.S_ISSOCK(st.st_mode) and st.st_ino == self._socket_inode:
-                self.socket_path.unlink()
-        except FileNotFoundError:
-            return
-        except OSError as exc:
-            print(
-                f"windup-gate daemon socket cleanup warning: {type(exc).__name__}: {exc}",
-                file=sys.stderr,
-            )
+        if self._socket_inode is not None:
+            try:
+                st = os.lstat(self.socket_path)
+                if stat.S_ISSOCK(st.st_mode) and st.st_ino == self._socket_inode:
+                    self.socket_path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                print(
+                    f"windup-gate daemon socket cleanup warning: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
+        # Clean up the lock file (best-effort; another daemon may hold it).
+        if os.name == "posix":
+            lock_path = Path(str(self.socket_path) + ".lock")
+            with contextlib.suppress(OSError):
+                lock_path.unlink()
 
 
 def create_server(

@@ -1008,3 +1008,200 @@ def test_daemon_preflight_returns_tool_hint_context(tmp_path, monkeypatch):
     assert no_match.reason == "no_matching_tool"
     assert targets
     assert all(isinstance(address, tuple) and address[0] == "127.0.0.1" for address in targets)
+
+
+# === WG-036: Daemon and wire boundary fixes (issues #21, #22, #23, #33) ===
+
+
+def test_deeply_nested_extra_json_gets_400_not_500(tmp_path):
+    """Issue #21: deeply nested JSON in `extra` must be rejected with 400, not 500."""
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built) as server:
+        assert isinstance(server, GateHTTPServer)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=2.0)
+        try:
+            # Build a JSON body with `extra` nested ~500 levels deep (within json.loads
+            # parsing limit but beyond MAX_WIRE_JSON_DEPTH=100).
+            depth = 500
+            nested = b'{"text":"hi","extra":{"x":' + (b"[" * depth) + (b"]" * depth) + b"}}"
+            conn.request(
+                "POST",
+                "/preflight",
+                body=nested,
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(nested)),
+                },
+            )
+            response = conn.getresponse()
+            assert response.status == 400, f"Expected 400, got {response.status}"
+            body = json.loads(response.read())
+            assert (
+                "depth" in body.get("error", "").lower()
+                or "nested" in body.get("error", "").lower()
+            )
+        finally:
+            conn.close()
+
+
+def test_lone_surrogate_in_request_text_gets_400(tmp_path):
+    """Issue #22: lone UTF-16 surrogates in request text must be rejected with 400."""
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    with _running_server(built) as server:
+        assert isinstance(server, GateHTTPServer)
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=2.0)
+        try:
+            # \ud800 is a lone surrogate — json.loads accepts it but UTF-8 encoding fails.
+            body = b'{"text":"hi \\ud800 there"}'
+            conn.request(
+                "POST",
+                "/preflight",
+                body=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(body)),
+                },
+            )
+            response = conn.getresponse()
+            assert response.status == 400, f"Expected 400, got {response.status}"
+            response_body = json.loads(response.read())
+            assert "surrogate" in response_body.get("error", "").lower()
+        finally:
+            conn.close()
+
+
+def test_lone_surrogate_in_cli_text_gives_clean_error(tmp_path, capsys):
+    """Issue #22: CLI must reject lone surrogates in text argument with a clean error."""
+    # Simulate argv containing a lone surrogate (as happens with surrogateescape decoding).
+    exit_code = main(["preflight", "hi \ud800 there"])
+    assert exit_code == 2
+    captured = capsys.readouterr()
+    assert "surrogate" in captured.err.lower()
+    assert "Traceback" not in captured.err
+
+
+def test_deserialize_request_rejects_lone_surrogate_in_target_text():
+    """Issue #22: deserialize_request must reject lone surrogates in any string field."""
+    from windup_gate.types import deserialize_request
+
+    with pytest.raises(ValueError, match="surrogate"):
+        deserialize_request({"text": "ok", "target_text": "hi \ud800"})
+
+
+def test_deserialize_request_rejects_deeply_nested_extra():
+    """Issue #21: deserialize_request must reject deeply nested `extra` structures."""
+    from windup_gate.types import deserialize_request
+
+    # Build a dict nested 200 levels deep in `extra`.
+    deep: Any = "leaf"
+    for _ in range(200):
+        deep = {"nested": deep}
+    with pytest.raises(ValueError, match="depth"):
+        deserialize_request({"text": "hi", "extra": {"x": deep}})
+
+
+def test_check_wire_json_depth_accepts_shallow_structures():
+    """Sanity check: shallow structures pass the depth limit."""
+    from windup_gate.types import check_wire_json_depth
+
+    check_wire_json_depth({"a": {"b": {"c": [1, 2, 3]}}})  # should not raise
+    check_wire_json_depth([[[{"x": 1}]]])  # should not raise
+
+
+def test_json_ready_handles_deep_structures_without_recursion_error():
+    """Issue #21: _json_ready must be iterative and not hit RecursionError."""
+    from windup_gate.types import _json_ready
+
+    # Build a deeply nested structure (2000 levels) — beyond Python's recursion limit.
+    deep: Any = "leaf"
+    for _ in range(2000):
+        deep = [deep]
+    # Should not raise RecursionError.
+    result = _json_ready({"extra": deep})
+    assert isinstance(result, dict)
+    assert "extra" in result
+
+
+def test_huge_integer_in_decision_score_raises_valueerror():
+    """Issue #33: huge integers must raise ValueError, not OverflowError."""
+    from windup_gate.types import Request, deserialize_decision
+
+    req = Request(text="hi")
+    payload = {
+        "route": "assist",
+        "reason": "test",
+        "handler": None,
+        "completed": False,
+        "result": None,
+        "prediction": {
+            "label": "other",
+            "score": 10**400,  # Overflows float
+            "margin": 0.0,
+            "model_version": "v1",
+            "scores": {},
+            "has_features": True,
+            "score_kind": "test",
+        },
+        "context": [],
+        "error": None,
+    }
+    with pytest.raises(ValueError, match="finite number"):
+        deserialize_decision(payload, req)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock requires POSIX")
+def test_concurrent_unix_socket_bind_only_one_succeeds():
+    """Issue #23: concurrent daemon startup on a stale socket must not orphan either daemon."""
+    built = BuiltGate(gate=Gate(_StubRouter()))
+    # macOS limits AF_UNIX paths to 104 bytes; use a short temp directory under /tmp.
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="wg-") as short_dir:
+        sock_path = Path(short_dir) / "g.sock"
+        lock_path = Path(str(sock_path) + ".lock")
+
+        # Pre-create a stale socket file (not active).
+        stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        stale.bind(str(sock_path))
+        stale.close()  # Socket file remains but nothing is listening.
+
+        results: list[str] = []
+        errors: list[Exception] = []
+        servers: list[Any] = []
+        barrier = threading.Barrier(2)
+        # Keep the winning server alive long enough for the loser to detect it.
+        hold_open = threading.Event()
+
+        def try_bind(name: str) -> None:
+            barrier.wait()
+            try:
+                server = create_server(built, socket_path=sock_path)
+                servers.append(server)
+                results.append(name)
+                # Keep the server bound until both threads have finished.
+                hold_open.wait(timeout=3.0)
+            except (ValueError, OSError) as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=try_bind, args=("A",)),
+            threading.Thread(target=try_bind, args=("B",)),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5.0)
+        hold_open.set()
+        for server in servers:
+            server.server_close()
+
+        # Exactly one should succeed; the other should fail with "already listening".
+        assert len(results) == 1, (
+            f"Expected exactly 1 success, got results={results}, errors={errors}"
+        )
+        assert len(errors) == 1
+        assert "already listening" in str(errors[0]) or "Refusing" in str(errors[0])
+
+        # Cleanup: remove lock file and socket.
+        if lock_path.exists():
+            lock_path.unlink()
+        if sock_path.exists():
+            sock_path.unlink()
