@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -11,6 +11,11 @@ LEGACY_V1_LABELS = ("code_help", "detect_language", "other", "summarize", "trans
 TFIDF_ARTIFACT_KIND = "tfidf_intent"
 EMBEDDING_ARTIFACT_KIND = "embedding_intent"
 RULE_MATCH_SCORE_KIND = "rule_match"
+
+# Maximum nesting depth allowed in wire JSON (objects + arrays combined).
+# json.loads can parse much deeper structures, but recursive serializers
+# (e.g. _json_ready) would hit RecursionError around depth ~1000.
+MAX_WIRE_JSON_DEPTH = 100
 
 Route = Literal["local", "enrich", "assist", "fallback"]
 SpecialistMode = Literal["solve", "enrich"]
@@ -144,23 +149,105 @@ class Decision:
 
 
 def _json_ready(value: Any) -> Any:
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, dict):
-        return {str(key): _json_ready(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_ready(item) for item in value]
-    return value
+    """Convert dataclasses, Path to str, and rebuild containers iteratively.
+
+    Handles nested dataclasses (e.g. Decision.request) without RecursionError,
+    unlike dataclasses.asdict() which recurses.
+    """
+
+    def _normalize(item: Any) -> Any:
+        """Convert a single value: dataclass→dict, Path→str, else unchanged."""
+        if is_dataclass(item) and not isinstance(item, type):
+            return {f.name: getattr(item, f.name) for f in fields(item)}
+        if isinstance(item, Path):
+            return str(item)
+        return item
+
+    # Fast path: scalar or already-JSON-safe value.
+    normalized = _normalize(value)
+    if not isinstance(normalized, (dict, list, tuple)):
+        return normalized
+
+    # Iterative traversal: build children first, then assemble parents.
+    root_is_dict = isinstance(normalized, dict)
+    root: dict[str, Any] | list[Any] = {} if root_is_dict else []
+    stack: list[tuple[Any, Any]] = [(normalized, root)]
+    while stack:
+        src, dst = stack.pop()
+        if isinstance(src, dict):
+            for key, item in src.items():
+                str_key = str(key)
+                norm = _normalize(item)
+                if isinstance(norm, (dict, list, tuple)):
+                    child: dict[str, Any] | list[Any] = {} if isinstance(norm, dict) else []
+                    dst[str_key] = child
+                    stack.append((norm, child))
+                else:
+                    dst[str_key] = norm
+        else:  # list or tuple
+            for item in src:
+                norm = _normalize(item)
+                if isinstance(norm, (dict, list, tuple)):
+                    child = {} if isinstance(norm, dict) else []
+                    dst.append(child)
+                    stack.append((norm, child))
+                else:
+                    dst.append(norm)
+    return root
+
+
+def check_wire_json_depth(value: Any, *, max_depth: int = MAX_WIRE_JSON_DEPTH) -> None:
+    """Reject JSON structures nested deeper than max_depth (iterative, no RecursionError)."""
+    if max_depth < 1:
+        raise ValueError("max_depth must be >= 1")
+    # Each entry: (value, current_depth).depth 1 = top-level object/array.
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError(
+                f"JSON nesting depth exceeds {max_depth}; the structure is too deeply nested"
+            )
+        if isinstance(current, Mapping):
+            stack.extend((item, depth + 1) for item in current.values())
+        elif isinstance(current, (list, tuple)):
+            stack.extend((item, depth + 1) for item in current)
+
+
+def has_lone_surrogate(text: str) -> bool:
+    """Return True when text contains a UTF-16 lone surrogate (not UTF-8 encodable)."""
+    try:
+        text.encode("utf-8")
+        return False
+    except UnicodeEncodeError:
+        return True
+
+
+def check_wire_json_no_surrogates(value: Any) -> None:
+    """Reject any string (keys or values) containing a lone surrogate, iteratively."""
+    stack: list[Any] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            if has_lone_surrogate(current):
+                raise ValueError("Wire JSON contains a lone surrogate (invalid UTF-16)")
+        elif isinstance(current, Mapping):
+            for key, item in current.items():
+                if isinstance(key, str) and has_lone_surrogate(key):
+                    raise ValueError("Wire JSON key contains a lone surrogate (invalid UTF-16)")
+                stack.append(item)
+        elif isinstance(current, (list, tuple)):
+            stack.extend(current)
 
 
 def serialize_request(request: Request) -> dict[str, Any]:
     """Convert a Request (including Path fields) into a JSON-serializable dict."""
-    return _json_ready(asdict(request))
+    return _json_ready(request)
 
 
 def serialize_decision(decision: Decision) -> dict[str, Any]:
     """Convert a Decision (including Path fields) into a JSON-serializable dict."""
-    return _json_ready(asdict(decision))
+    return _json_ready(decision)
 
 
 _ROUTES: dict[str, Route] = {
@@ -186,6 +273,8 @@ def _require_str(field_name: str, value: Any, *, allow_empty: bool = True) -> st
         raise ValueError(f"{field_name} must be a string")
     if not allow_empty and not value.strip():
         raise ValueError(f"{field_name} must be a nonempty string")
+    if has_lone_surrogate(value):
+        raise ValueError(f"{field_name} contains a lone surrogate (invalid UTF-16)")
     return value
 
 
@@ -257,6 +346,8 @@ def deserialize_request(payload: Any, *, require_absolute_workspace: bool = Fals
     extra = payload.get("extra", {})
     if not isinstance(extra, dict):
         raise ValueError("Request.extra must be an object")
+    check_wire_json_depth(extra)
+    check_wire_json_no_surrogates(extra)
     return Request(
         text=text,
         target_text=target_text,
@@ -336,6 +427,9 @@ def deserialize_decision(payload: Any, request: Request) -> Decision:
     result = payload["result"]
     if result is not None and not isinstance(result, dict):
         raise ValueError("Decision.result must be an object or null")
+    if result is not None:
+        check_wire_json_depth(result)
+        check_wire_json_no_surrogates(result)
     prediction = _parse_prediction(payload["prediction"])
     raw_context = payload["context"]
     if not isinstance(raw_context, list):

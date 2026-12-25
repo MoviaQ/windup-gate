@@ -38,7 +38,7 @@ from windup_gate.telemetry import (
     export_samples,
     redact_text,
 )
-from windup_gate.types import Decision, Request, serialize_decision
+from windup_gate.types import Decision, Request, has_lone_surrogate, serialize_decision
 
 _BACKTICK_RUN = re.compile(r"`+")
 _POLICY_FLAG_SPECS: tuple[tuple[str, str, type[float] | type[int]], ...] = (
@@ -207,13 +207,21 @@ def _cmd_train(args: argparse.Namespace, root_parser: argparse.ArgumentParser) -
     return train(args.data, args.output, seed=args.seed)
 
 
+def _dumps_json_safe(payload: Any, *, indent: int | None = None) -> str:
+    """Serialize to JSON, falling back to ASCII escaping if result is not UTF-8 encodable."""
+    text = json.dumps(payload, ensure_ascii=False, indent=indent, allow_nan=False)
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        return json.dumps(payload, ensure_ascii=True, indent=indent, allow_nan=False)
+
+
 def _write_json_output(payload: dict[str, Any], output_path: Path | None) -> None:
     if output_path is None:
         return
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    output_path.write_text(_dumps_json_safe(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def _cmd_evaluate(args: argparse.Namespace) -> dict[str, Any]:
@@ -257,6 +265,16 @@ def _cmd_preflight(
         raise ValueError(f"Workspace directory does not exist: {args.workspace}")
     if args.auth_token_env is not None and args.url is None:
         root_parser.error("--auth-token-env requires --url")
+    for field_name, value in (("text", args.text), ("target_text", args.target_text)):
+        if value is not None and has_lone_surrogate(value):
+            raise ValueError(
+                f"--{field_name.replace('_', '-')} contains a lone surrogate (invalid UTF-16); "
+                "pass valid UTF-8 text"
+            )
+    if args.workspace is not None and has_lone_surrogate(str(args.workspace)):
+        raise ValueError(
+            "--workspace contains a lone surrogate (invalid UTF-16); pass a valid UTF-8 path"
+        )
     request = Request(
         text=args.text,
         target_text=args.target_text,
@@ -545,5 +563,5 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, DatasetError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))
+    print(_dumps_json_safe(output, indent=2))
     return exit_code

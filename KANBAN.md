@@ -18,7 +18,9 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-Brak.
+| ID | Zadanie | Właściciel | Status |
+|---|---|---|---|
+| WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix (issues #21, #22, #23, #33) | Mistral Vibe | PR #64 (draft→ready). Naprawiono: #21 (limit głębokości JSON `MAX_WIRE_JSON_DEPTH=100` + iteracyjny `_json_ready` obsługujący dataclass bez rekurencji), #22 (`check_wire_json_no_surrogates` walidujący surogaty w `extra`/`result` i CLI, bezpieczna serializacja z fallbackiem UTF-8), #23 (`flock` na pliku `.lock`, nieusuwanym w `server_close`), #33 (test regresji dla `OverflowError`). Peer-pr-review: runda 1/2 DEFECTS 4 → poprawki → runda 2/2 PASS (`61b5c05`). Testy: 658 passed, 1 skipped, 4 pre-existing błędy (niezwiązane). Pokrycie 93.58%, `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: test wyścigu gniazda używa wątków w jednym procesie; końcowy `test` modelu nieoceniany. |
 
 ## Aktualny kierunek (pivot 2026-12-22)
 
@@ -83,7 +85,6 @@ prawdziwych danych ani budowy specjalistów `enrich`.
 | WG-033 | CLI nie wywraca się (`UnicodeEncodeError`) na niesparowanym surogacie od daemona | WG-028 review | 🟢 Łatwe | `cli.py` |
 | WG-034 | Telemetria: bezpieczeństwo zapisu, redakcja i eksport logów | [#16](https://github.com/MoviaQ/windup-gate/issues/16), [#17](https://github.com/MoviaQ/windup-gate/issues/17), [#18](https://github.com/MoviaQ/windup-gate/issues/18), [#19](https://github.com/MoviaQ/windup-gate/issues/19), [#20](https://github.com/MoviaQ/windup-gate/issues/20) | 🔴 Trudne | `telemetry.py` |
 | WG-035 | Gate: dokładny budżet kontekstu i bezpieczna granica błędów specjalistów | [#32](https://github.com/MoviaQ/windup-gate/issues/32), [#35](https://github.com/MoviaQ/windup-gate/issues/35) | 🔴 Trudne | `policy.py`, `gate.py`, `types.py` |
-| WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix | [#21](https://github.com/MoviaQ/windup-gate/issues/21), [#22](https://github.com/MoviaQ/windup-gate/issues/22), [#23](https://github.com/MoviaQ/windup-gate/issues/23), [#33](https://github.com/MoviaQ/windup-gate/issues/33) | 🟡 Średnie | `server.py`, `types.py`, `cli.py` |
 
 ## Przegląd
 
