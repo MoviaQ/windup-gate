@@ -12,6 +12,11 @@ TFIDF_ARTIFACT_KIND = "tfidf_intent"
 EMBEDDING_ARTIFACT_KIND = "embedding_intent"
 RULE_MATCH_SCORE_KIND = "rule_match"
 
+# Maximum nesting depth allowed in wire JSON (objects + arrays combined).
+# json.loads can parse much deeper structures, but recursive serializers
+# (e.g. _json_ready) would hit RecursionError around depth ~1000.
+MAX_WIRE_JSON_DEPTH = 100
+
 Route = Literal["local", "enrich", "assist", "fallback"]
 SpecialistMode = Literal["solve", "enrich"]
 ContextKind = Literal["file_slice", "file_path", "tool_hint", "note"]
@@ -144,13 +149,68 @@ class Decision:
 
 
 def _json_ready(value: Any) -> Any:
+    """Convert Path to str and rebuild dict/list structure iteratively (no RecursionError)."""
     if isinstance(value, Path):
         return str(value)
-    if isinstance(value, dict):
-        return {str(key): _json_ready(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_ready(item) for item in value]
-    return value
+    if not isinstance(value, (dict, list, tuple)):
+        return value
+    # Iterative post-order traversal: build children first, then assemble parents.
+    # Each stack entry: (source_container, source_key_or_index, parent_dict_or_list, target_key)
+    root_is_dict = isinstance(value, dict)
+    root: dict[str, Any] | list[Any] = {} if root_is_dict else []
+    # Stack of (source, target) pairs to process; uses explicit stack to avoid recursion.
+    stack: list[tuple[Any, Any]] = [(value, root)]
+    while stack:
+        src, dst = stack.pop()
+        if isinstance(src, dict):
+            for key, item in src.items():
+                str_key = str(key)
+                if isinstance(item, Path):
+                    dst[str_key] = str(item)
+                elif isinstance(item, (dict, list, tuple)):
+                    child: dict[str, Any] | list[Any] = {} if isinstance(item, dict) else []
+                    dst[str_key] = child
+                    stack.append((item, child))
+                else:
+                    dst[str_key] = item
+        else:  # list or tuple
+            for item in src:
+                if isinstance(item, Path):
+                    dst.append(str(item))
+                elif isinstance(item, (dict, list, tuple)):
+                    child = {} if isinstance(item, dict) else []
+                    dst.append(child)
+                    stack.append((item, child))
+                else:
+                    dst.append(item)
+    return root
+
+
+def check_wire_json_depth(value: Any, *, max_depth: int = MAX_WIRE_JSON_DEPTH) -> None:
+    """Reject JSON structures nested deeper than max_depth (iterative, no RecursionError)."""
+    if max_depth < 1:
+        raise ValueError("max_depth must be >= 1")
+    # Each entry: (value, current_depth).depth 1 = top-level object/array.
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError(
+                f"JSON nesting depth exceeds {max_depth}; the structure is too deeply nested"
+            )
+        if isinstance(current, Mapping):
+            stack.extend((item, depth + 1) for item in current.values())
+        elif isinstance(current, (list, tuple)):
+            stack.extend((item, depth + 1) for item in current)
+
+
+def has_lone_surrogate(text: str) -> bool:
+    """Return True when text contains a UTF-16 lone surrogate (not UTF-8 encodable)."""
+    try:
+        text.encode("utf-8")
+        return False
+    except UnicodeEncodeError:
+        return True
 
 
 def serialize_request(request: Request) -> dict[str, Any]:
@@ -186,6 +246,8 @@ def _require_str(field_name: str, value: Any, *, allow_empty: bool = True) -> st
         raise ValueError(f"{field_name} must be a string")
     if not allow_empty and not value.strip():
         raise ValueError(f"{field_name} must be a nonempty string")
+    if has_lone_surrogate(value):
+        raise ValueError(f"{field_name} contains a lone surrogate (invalid UTF-16)")
     return value
 
 
@@ -257,6 +319,7 @@ def deserialize_request(payload: Any, *, require_absolute_workspace: bool = Fals
     extra = payload.get("extra", {})
     if not isinstance(extra, dict):
         raise ValueError("Request.extra must be an object")
+    check_wire_json_depth(extra)
     return Request(
         text=text,
         target_text=target_text,
@@ -336,6 +399,8 @@ def deserialize_decision(payload: Any, request: Request) -> Decision:
     result = payload["result"]
     if result is not None and not isinstance(result, dict):
         raise ValueError("Decision.result must be an object or null")
+    if result is not None:
+        check_wire_json_depth(result)
     prediction = _parse_prediction(payload["prediction"])
     raw_context = payload["context"]
     if not isinstance(raw_context, list):
