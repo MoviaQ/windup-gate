@@ -18,9 +18,7 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 ## W toku
 
-| ID | Zadanie | Właściciel | Status |
-|---|---|---|---|
-| WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix (issues #21, #22, #23, #33) | Mistral Vibe | PR #64 (draft→ready). Naprawiono: #21 (limit głębokości JSON `MAX_WIRE_JSON_DEPTH=100` + iteracyjny `_json_ready` obsługujący dataclass bez rekurencji), #22 (`check_wire_json_no_surrogates` walidujący surogaty w `extra`/`result` i CLI, bezpieczna serializacja z fallbackiem UTF-8), #23 (`flock` na pliku `.lock`, nieusuwanym w `server_close`), #33 (test regresji dla `OverflowError`). Peer-pr-review: runda 1/2 DEFECTS 4 → poprawki → runda 2/2 PASS (`61b5c05`). Testy: 658 passed, 1 skipped, 4 pre-existing błędy (niezwiązane). Pokrycie 93.58%, `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: test wyścigu gniazda używa wątków w jednym procesie; końcowy `test` modelu nieoceniany. |
+Brak.
 
 ## Aktualny kierunek (pivot 2026-12-22)
 
@@ -98,6 +96,7 @@ prawdziwych danych ani budowy specjalistów `enrich`.
 
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
+| WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix | Mistral Vibe | [PR #64](https://github.com/MoviaQ/windup-gate/pull/64), zmergowany do `main` (`b7a35f9`). Naprawiono issues: #21 (limit głębokości JSON `MAX_WIRE_JSON_DEPTH=100` + iteracyjny `_json_ready` obsługujący dataclass bez rekurencji `asdict`), #22 (`check_wire_json_no_surrogates` walidujący samotne surogaty UTF-16 w `extra`/`result` i CLI, bezpieczna serializacja z fallbackiem UTF-8), #23 (`flock` na pliku `.lock` serializujący check/unlink/bind gniazda Unix, plik nieusuwany w `server_close`), #33 (test regresji dla `OverflowError` w `_require_finite_number`). Peer-pr-review: runda 1/2 DEFECTS 4 → poprawki → runda 2/2 PASS (`61b5c05`). Testy: 658 passed, 1 skipped, 4 pre-existing błędy (niezwiązane). Pokrycie 93.58%, `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: test wyścigu gniazda używa wątków w jednym procesie (flock działa też między procesami); końcowy `test` modelu nieoceniany. |
 | WG-000 | Plan nauki i wdrożenia | Codex | `plans/windup-gate-plan.md` |
 | WG-001 | Środowisko i szkielet | Codex | `uv sync --locked`, CLI w nowym procesie, `uv build` — OK |
 | WG-002 | Dane demo i walidator podziałów | Codex | 100 syntetycznych rekordów 60/20/20; `pytest tests/test_data.py` — 10 testów OK |
