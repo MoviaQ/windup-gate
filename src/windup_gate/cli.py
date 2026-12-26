@@ -333,6 +333,23 @@ def _cmd_export_logs(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
+def _cmd_mcp(args: argparse.Namespace) -> None:
+    from windup_gate.mcp_server import build_mcp_server
+
+    if args.workspace is not None and has_lone_surrogate(str(args.workspace)):
+        raise ValueError(
+            "--workspace contains a lone surrogate (invalid UTF-16); pass a valid UTF-8 path"
+        )
+    config = load_config(args.config) if args.config else None
+    server = build_mcp_server(
+        config=config,
+        default_workspace=args.workspace,
+        include_coding_tools=args.coding_tools,
+        telemetry=_build_telemetry(args),
+    )
+    server.serve_stdio()
+
+
 def _add_policy_flags(command: argparse.ArgumentParser) -> None:
     for flag, _, value_type in _POLICY_FLAG_SPECS:
         command.add_argument(flag, type=value_type, default=None)
@@ -537,6 +554,25 @@ def parser() -> argparse.ArgumentParser:
     doctor.add_argument(
         "--socket", type=Path, default=None, help="Unix domain socket path to validate"
     )
+
+    mcp = commands.add_parser(
+        "mcp",
+        help="Run a read-only offline MCP server over stdio (JSON-RPC on stdin/stdout)",
+    )
+    mcp.add_argument("--config", type=Path, default=None, help="Path to gate.toml")
+    mcp.add_argument(
+        "--workspace",
+        type=Path,
+        default=None,
+        help="Default and confined workspace directory for coding tools",
+    )
+    mcp.add_argument(
+        "--coding-tools",
+        action="store_true",
+        default=None,
+        help="Also expose built-in read-only coding specialists when using --config",
+    )
+    _add_telemetry_flags(mcp)
     return root
 
 
@@ -547,6 +583,9 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = 0
         if args.command == "serve":
             _cmd_serve(args, root_parser)
+            return 0
+        if args.command == "mcp":
+            _cmd_mcp(args)
             return 0
         if args.command == "doctor":
             output, exit_code = _cmd_doctor(args)
