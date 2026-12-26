@@ -1,5 +1,6 @@
 """Tests for the WG-051 A/B benchmark script benchmarks/eval_ollama_helper.py."""
 
+import http.client
 import importlib.util
 import json
 import sys
@@ -181,6 +182,19 @@ def test_measure_case_maps_connection_error(monkeypatch):
     assert "connection refused" in result["error"]
 
 
+def test_measure_case_maps_http_exception_to_ollama_error(monkeypatch):
+    module = _load_module(monkeypatch)
+
+    def _not_http(req: urllib.request.Request, timeout: float) -> _FakeResponse:
+        raise http.client.BadStatusLine("NOT-HTTP")
+
+    _patch_opener(monkeypatch, _not_http)
+    case = module.Case("case_1", "test case", "some input")
+    result = module.measure_case(case, url="http://127.0.0.1:11434", settings=_settings())
+    assert result["status"] == "ollama_error"
+    assert "NOT-HTTP" in result["error"]
+
+
 def test_build_cases_from_repo_artifacts(monkeypatch, tmp_path: Path):
     module = _load_module(monkeypatch)
     pytest_log = tmp_path / "pytest.log"
@@ -218,6 +232,17 @@ def test_check_ollama_server_rejects_missing_model(monkeypatch):
     tags = json.dumps({"models": [{"model": "other:1b"}]}).encode("utf-8")
     _patch_opener(monkeypatch, lambda req, timeout: _FakeResponse(tags))
     with pytest.raises(module.BenchmarkError, match="not installed"):
+        module.check_ollama_server("http://127.0.0.1:11434", "bonsai-2:4b")
+
+
+def test_check_ollama_server_maps_http_exception(monkeypatch):
+    module = _load_module(monkeypatch)
+
+    def _not_http(req: urllib.request.Request, timeout: float) -> _FakeResponse:
+        raise http.client.BadStatusLine("NOT-HTTP")
+
+    _patch_opener(monkeypatch, _not_http)
+    with pytest.raises(module.BenchmarkError, match="not reachable"):
         module.check_ollama_server("http://127.0.0.1:11434", "bonsai-2:4b")
 
 
@@ -291,3 +316,52 @@ def test_write_reports_creates_json_and_markdown(monkeypatch, tmp_path: Path):
     assert "case_1" in markdown
     assert "Ręczna ocena i werdykt" in markdown
     assert "summary text" in markdown
+
+
+def test_render_markdown_uses_collision_proof_fence(monkeypatch):
+    module = _load_module(monkeypatch)
+    summary = "before\n```toml\nrouter: kind: tfidf\n```\nafter"
+    report = {
+        "generated_at": "2026-12-25T00:00:00+00:00",
+        "environment": {"ollama_url": "http://127.0.0.1:11434", "model": "bonsai-2:4b"},
+        "settings": {"max_input_chars": 100000, "timeout_seconds": 600.0, "max_output_tokens": 256},
+        "cases": [
+            {
+                "case_id": "case_1",
+                "description": "test case",
+                "status": "measured",
+                "input_sha256": "deadbeef",
+                "input_chars_raw": 100,
+                "input_chars_redacted": 100,
+                "A": {"input_tokens_proxy": 1000},
+                "B": {
+                    "latency_ms": 12.5,
+                    "eval_count": 250,
+                    "done_reason": "stop",
+                    "summary": summary,
+                },
+                "token_reduction_ratio": 0.75,
+                "facts": {
+                    "total": 0,
+                    "preserved": 0,
+                    "lost_by_model": 0,
+                    "lost_by_redaction": 0,
+                    "missing": [],
+                },
+            }
+        ],
+        "aggregate": {
+            "cases_total": 1,
+            "cases_measured": 1,
+            "mean_token_reduction_ratio": 0.75,
+            "mean_fact_preservation_ratio": None,
+            "mean_B_latency_ms": 12.5,
+        },
+        "specialist_smoke": {"status": "ok", "case_id": "case_1"},
+    }
+    markdown = module._render_markdown(report)
+    # The summary contains a triple-backtick fence, so the wrapper must use four.
+    assert "````\n" in markdown
+    assert summary in markdown
+    plain = module._code_fence("no backticks here")
+    assert plain == "```"

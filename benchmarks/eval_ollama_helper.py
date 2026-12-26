@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import platform
 import re
@@ -39,7 +40,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -74,6 +74,7 @@ _PYTEST_CASE_ID = "pytest_full_log"
 _ERROR_NAME_RE = re.compile(r"\b[A-Z][A-Za-z0-9_]*(?:Error|Exception|Warning)\b")
 _PATH_LINE_RE = re.compile(r"\b([\w./-]+\.py):(\d+)\b")
 _FRAME_RE = re.compile(r'File "([^"]+)", line (\d+)')
+_BACKTICK_RUN_RE = re.compile(r"`+")
 _MAX_MISSING_FACTS_REPORTED = 20
 
 
@@ -272,7 +273,7 @@ def check_ollama_server(url: str, model: str) -> dict[str, str]:
     try:
         with opener.open(req, timeout=15) as response:
             parsed = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         raise BenchmarkError(f"Ollama server not reachable at {url}: {exc}") from exc
     models = parsed.get("models") if isinstance(parsed, dict) else None
     if not isinstance(models, list):
@@ -325,7 +326,7 @@ def measure_case(
     start = time.perf_counter()
     try:
         response = _post_json(f"{url}/api/chat", payload, settings.timeout_seconds)
-    except (OSError, ValueError, BenchmarkError) as exc:
+    except (OSError, ValueError, http.client.HTTPException, BenchmarkError) as exc:
         result["status"] = "ollama_error"
         result["error"] = str(exc)
         return result
@@ -389,6 +390,12 @@ def _millis(nanoseconds: Any) -> float | None:
     if isinstance(nanoseconds, bool) or not isinstance(nanoseconds, (int, float)):
         return None
     return round(nanoseconds / 1_000_000, 1)
+
+
+def _code_fence(text: str) -> str:
+    """Backtick fence longer than any backtick run in text (injection-safe Markdown)."""
+    longest_run = max((len(match.group(0)) for match in _BACKTICK_RUN_RE.finditer(text)), default=0)
+    return "`" * max(3, longest_run + 1)
 
 
 def specialist_smoke_test(
@@ -546,9 +553,10 @@ def _render_markdown(report: dict[str, Any]) -> str:
         lines.append("")
         lines.append("<details><summary>streszczenie (B)</summary>")
         lines.append("")
-        lines.append("```")
+        fence = _code_fence(result["B"]["summary"])
+        lines.append(fence)
         lines.append(result["B"]["summary"])
-        lines.append("```")
+        lines.append(fence)
         lines.append("</details>")
         lines.append("")
     smoke = report.get("specialist_smoke", {})

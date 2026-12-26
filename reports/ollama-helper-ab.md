@@ -68,7 +68,7 @@ The user provided a `diff` (unified patch) comparing two versions of a codebase,
 
 <details><summary>streszczenie (B)</summary>
 
-```
+````
 ```text
 diff --git a/docs/opencode-handoff.md b/docs/opencode-handoff.md
 index be3bf00..0dd1460 100644
@@ -82,7 +82,7 @@ index be3bf00..0dd1460 100644
 +  (`specialists/ollama_helper.py`, `name="ollama_helper"`, `mode="enrich"`): lokalny pomocnik
 +  wywołujący wyłącznie loopbackowe API Ollamy (`http://127.0.0.1:...` lub `http://localhost:...`,
 +  `/api/chat`,
-```
+````
 </details>
 
 ### diff_pr61_select_tests
@@ -179,7 +179,7 @@ index 1041390..98a4126 100644
 
 <details><summary>streszczenie (B)</summary>
 
-```
+````
 ```json
 {
   "summary": "Test suite ran with 4 failures: one dataset validation error due to line count mismatch, and three FileNotFoundError crashes reading test records from paths that do not exist.",
@@ -196,7 +196,7 @@ index 1041390..98a4126 100644
       }
     },
     {
-```
+````
 </details>
 
 ### src_server_py
@@ -241,7 +241,7 @@ This context note describes a Python script (`windup-gate` related) implementing
 
 <details><summary>streszczenie (B)</summary>
 
-```
+````
 ```text
 CLI output is pure JSON on stdout; operational errors go to stderr.
 
@@ -287,7 +287,7 @@ from windup_gate.types import Decision, Request, has_lone_surrogate, serialize_d
 
 _BACKTICK_RUN = re.compile(r"`+")
 _POLICY_FLAG_SPECS:
-```
+````
 </details>
 
 ### src_config_py
@@ -301,7 +301,7 @@ _POLICY_FLAG_SPECS:
 
 <details><summary>streszczenie (B)</summary>
 
-```
+````
 ```toml
 router:
   kind: tfidf
@@ -326,7 +326,7 @@ specialists:
 **Line Numbers:** `router` starts at line 3, `policy` at line 11, `specialists` at line 23. The second specialist entry is on lines 30-34.
 
 **Errors:** None provided in the context note; assuming valid input for this summary.
-```
+````
 </details>
 
 ### src_ollama_helper_py
@@ -340,7 +340,7 @@ specialists:
 
 <details><summary>streszczenie (B)</summary>
 
-```
+````
 ```text
 Context: Enrich specialist calls a local loopback Ollama server for short helper notes.
 
@@ -360,7 +360,7 @@ System Prompt: "You are a concise local helper preparing an unverified context n
 
 Usage:
 - Specialist runs on local machine calling Ollama at http://127.0.0.1:11434 (default).
-```
+````
 </details>
 
 ## Smoke test klasy `OllamaHelperSpecialist`
@@ -384,14 +384,21 @@ Status: ok (przypadek `src_ollama_helper_py`)
 - **Luka redakcji (prywatność):** ścieżki `/private/var/folders/.../pytest-of-<użytkownik>/...`
   (tmp macOS) nie są maskowane przez reguły `telemetry._PATH_RULES` (obejmują tylko `/Users`,
   `/home`, `~`, `C:\Users`) — pełna ścieżka z nazwą użytkownika trafiła do wejścia modelu
-  i do streszczenia (widoczna w wariancie 1024 tokeny). Kandyduje do osobnej poprawki redakcji;
+  i do streszczenia; weryfikowalne w artefakcie `reports/ollama-helper-ab-1024.json`
+  (streszczenie przypadku `pytest_full_log`). Kandyduje do osobnej poprawki redakcji;
   poza zakresem WG-051.
 
 ### Kontrolny pomiar z `num_predict=1024` (4 przypadki)
 
-Dodatkowy przebieg:
-`.venv/bin/python benchmarks/eval_ollama_helper.py --max-output-tokens 1024 --cases diff_pr64_daemon_wire,diff_pr60_ollama_helper,pytest_full_log,src_server_py`
-(ten sam skrypt, inne ustawienia wyjścia):
+Dodatkowy przebieg (wynik zapisany do osobnego katalogu, nie nadpisuje głównego raportu):
+
+```
+.venv/bin/python benchmarks/eval_ollama_helper.py --max-output-tokens 1024 \
+  --cases diff_pr64_daemon_wire,diff_pr60_ollama_helper,pytest_full_log,src_server_py \
+  --output-dir /tmp/wg051-ab-1024 --skip-smoke
+```
+
+Surowy JSON tego runu jest dołączony do repo: `reports/ollama-helper-ab-1024.json`.
 
 | Przypadek | Tokeny B | `done_reason` | Fakty zachowane |
 |---|---|---|---|
@@ -411,8 +418,9 @@ z błędami w szczegółach.
 „ograniczamy do dużych wejść" w obecnej konfiguracji.**
 
 1. Przy domyślnych ustawieniach produkcyjnych specjalista w ogóle nie przyjmie tych wejść:
-   wszystkie 10 przypadków przekracza `max_input_chars=8000`, a czasy odpowiedzi
-   13,5–51,7 s przekraczają `timeout_seconds=15`.
+   wszystkie 10 przypadków przekracza `max_input_chars=8000`, a w 9/10 przypadkach czas
+   odpowiedzi (13,5–51,7 s) przekracza `timeout_seconds=15` (jeden przypadek, 13,5 s,
+   jest poniżej progu).
 2. Przy podniesionych limitach redukcja tokenów jest duża (~88–98%), ale kluczowe fakty
    (nazwy błędów, `plik:linia`) giną w ~90% przypadków (średnio 9,4% zachowanych przy 256
    tokenach; najlepiej ~31% przy 1024), a model halucynuje szczegóły i bywa, że przepisuje
