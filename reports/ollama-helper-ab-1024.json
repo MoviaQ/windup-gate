@@ -1,0 +1,208 @@
+{
+  "task": "WG-051",
+  "generated_by": "benchmarks/eval_ollama_helper.py",
+  "generated_at": "2026-12-25T23:46:57.977068+00:00",
+  "environment": {
+    "ollama_url": "http://127.0.0.1:11434",
+    "model": "bonsai-2:4b",
+    "model_digest": "93edd652c9326fb1e782c1f54e997ce6a46e2351c763777db0c63b8a51cf6bec",
+    "python": "3.13.5",
+    "platform": "macOS-27.0-arm64-arm-64bit-Mach-O"
+  },
+  "settings": {
+    "max_input_chars": 100000,
+    "timeout_seconds": 600.0,
+    "max_output_tokens": 1024,
+    "think": false,
+    "production_defaults": {
+      "max_input_chars": 8000,
+      "timeout_seconds": 15.0,
+      "max_output_tokens": 256
+    }
+  },
+  "cases": [
+    {
+      "case_id": "diff_pr64_daemon_wire",
+      "description": "git diff of merged PR #64 (WG-036 daemon/wire)",
+      "input_sha256": "5651a5cca765ea6e84184149bbb0274fb13c02a1c8af5738fe3b39a1f106dd25",
+      "input_chars_raw": 29901,
+      "status": "measured",
+      "input_chars_redacted": 29900,
+      "B": {
+        "latency_ms": 44870.9,
+        "prompt_eval_count": 8513,
+        "eval_count": 1024,
+        "prompt_eval_duration_ms": 336.0,
+        "eval_duration_ms": 42646.6,
+        "total_duration_ms": 44782.6,
+        "done_reason": "length",
+        "summary_chars": 3234,
+        "summary": "Context Note: Unverified changes to KANBAN.md, src/windup_gate/cli.py, src/windup_gate/server.py, src/windup_gate/types.py, tests/test_server.py.\n\nFile: a/KANBAN.md\nLine 18: `@@ -18,7 +18,9 @@`\nChange: `Brak.` → `| ID | Zadanie | Właściciel | Status | ...` (full table header and row).\nLine 83: `@@ -83,7 +85,6 @@`\nChange: Removed `WG-036` row.\n\nFile: a/src/windup_gate/cli.py\nLine 20: `from windup_gate.types import Decision, Request, serialize_decision` → `from windup_gate.types import Decision, Request, has_lone_surrogate, serialize_decision`.\nLine 207 (pre): `-    return train(args.data, args.output, seed=args.seed)` → `[no change shown in context, but function body changed]`.\nNew line ~208: `def _dumps_json_safe(payload: Any, *, indent: int | None = None) -> str:` + docstring (JSON fallback to ASCII).\nLine 212-213 (pre): `-    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + \"\\n\", encoding=\"utf-8\")` → `+    output_path.write_text(_dumps_json_safe(payload, indent=2) + \"\\n\", encoding=\"utf-8\")`.\nLine 265-270 (pre): `[removed]` → `[added checks for lone surrogates in --text, --target_text, --workspace arguments]`.\nLine 545: `-    print(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))` → `+    print(_dumps_json_safe(output, indent=2))`.\n\nFile: a/src/windup_gate/server.py\nLine 16: Added `if os.name == \"posix\": import fcntl`.\nLine 63-66 (pre): `[removed old bind code]` → `[new flock-based socket binding block added before `_bind_unix_socket` call]`.\nLine 357-382 (pre): `[removed socket cleanup warning block]` → `[cleaned up: lock path not deleted, `except FileNotFoundError`: pass, exception messages updated]`.\nLine 366 (pre): `-    handler = _make_handler(...)` → `[moved after flock block; logic preserved]`.\nLine 410-412 (pre): `[removed socket cleanup block]` → `[updated: `if self._socket_inode is not None:` check, `pass` on FileNotFoundError, warnings updated]`.\n\nFile: a/src/windup_gate/types.py\nLine 3-6 (pre): `- from dataclasses import asdict, dataclass, field, fields` → `+ from dataclasses import dataclass, field, fields, is_dataclass`.\nNew line 17: `MAX_WIRE_JSON_DEPTH = 100`.\nLine 124-149 (pre): `[removed `_json_ready` scalar path/dict/list handling]` → `[added `_normalize` iterative function for dataclass/path conversion without RecursionError]`.\nNew line 172: `def check_wire_json_depth(value, max_depth=100)` + stack-based iterative depth checking.\nNew line 191: `def has_lone_surrogate(text)` (encodes → UTF-8 fail = True).\nNew line 203: `def check_wire_json_no_surrogates(value)` (iterative check on str, Mapping, list/tuple).\nLine 225: `return _json_ready(request)` (removed `asdict()`).\nLine 231: Same.\nLine 273: Added `has_lone_surrogate(value)` check before return in `_require_str`.\nLine 346-348: `check_wire_json_depth(extra)`, `check_wire_json_no_surrogates(extra)`.\nLine 391-394: Similar checks on `result`.\n\nFile: a/tests/test_server.py\nLines ~1008-1542: `[Removed original tests]` → `[Added new tests covering WG-036 issues #21, #22, #23, #33 and reviewer defects]`.\nTest `test_deeply_nested_extra_json_gets_400_not_500`: POST /preflight with 500-level nested `extra`; expects 400 error.\nTest `test_lone_surrogate_in_request_text_gets"
+      },
+      "A": {
+        "input_tokens_proxy": 8513,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.8797,
+      "facts": {
+        "total": 8,
+        "preserved": 2,
+        "lost_by_model": 6,
+        "lost_by_redaction": 0,
+        "missing": [
+          "OverflowError",
+          "UnicodeEncodeError",
+          "ValueError",
+          "ConfigError",
+          "DatasetError",
+          "OSError"
+        ],
+        "preservation_ratio": 0.25
+      }
+    },
+    {
+      "case_id": "diff_pr60_ollama_helper",
+      "description": "git diff of merged PR #60 (WG-050 ollama_helper)",
+      "input_sha256": "f078fd222ab4be01b34d763a7aece8055251e42d5683356c5d469d557cb385b7",
+      "input_chars_raw": 26013,
+      "status": "measured",
+      "input_chars_redacted": 25989,
+      "B": {
+        "latency_ms": 31360.5,
+        "prompt_eval_count": 7704,
+        "eval_count": 795,
+        "prompt_eval_duration_ms": 387.1,
+        "eval_duration_ms": 29360.9,
+        "total_duration_ms": 31304.0,
+        "done_reason": "stop",
+        "summary_chars": 2907,
+        "summary": "This is a context note summarizing changes to `opencode-handoff.md` and supporting files for a new `ollama_helper` enrich specialist:\n\n### **Summary**\nA new `OllamaHelperSpecialist` was added to handle short, unverified notes by calling a local Ollama server (loopback only). It redacts secrets/paths before sending requests and returns `ContextItem` with the Ollama model version. The specialist is disabled by default in `gate.toml.example`.\n\n### **File Changes**\n\n**`docs/opencode-handoff.md`**\n- **Line 142**: Added description of `OllamaHelperSpecialist`:\n  - Calls local Ollama (`http://127.0.0.1:...*`, `/api/chat`).\n  - Only uses `stdlib`, no proxies/3xx redirects.\n  - Pre-redirects secrets/paths via `telemetry.redact_text()`.\n  - Rejects oversized input with `SpecialistInputError` (no truncation).\n  - Empty input → `abstynencja` (`empty_input`).\n  - Returns `ContextItem(kind=\"note\", source=\"ollama_helper\", ...)` marked as unverified.\n  - Errors: connection/timeout/HTTP != 200/invalid JSON → `SpecialistRuntimeError`.\n  - Disabled by default in `gate.toml.example`; config: `model`, `url`, `timeout_seconds`, `max_input_chars`, `max_output_tokens`, `think`.\n\n**`gate.toml.example`**\n- Added commented-out entry (`WG-050`, mode=\"enrich\") for `ollama_helper`.\n- Disabled locally.\n\n**`src/windup_gate/config.py`**\n- Imported `OllamaHelperSettings` from `windup_gate.specialists.ollama_helper`.\n- Updated `SpecialistSettings` union to include `OllamaHelperSettings`.\n- Added `_parse_ollama_helper`, `_build_ollama_helper`.\n- Added `\"ollama_helper\"` key to `SPECIALIST_KINDS` with its fields and builders.\n\n**`src/windup_gate/specialists/ollama_helper.py`** (new file, 218 lines)\n- **Validations**: Loopback HTTP only (`127.0.0.1`/`localhost`), no auth/path/query.\n- **Settings class** `OllamaHelperSettings`: frozen dataclass with `model`, `url`, `timeout_seconds`, `max_input_chars`, `max_output_tokens`, `think`.\n- **Error handling**: Invalid types → `ValueError`; oversized input → `SpecialistInputError`; invalid JSON/missing message → `SpecialistRuntimeError`.\n- **Helper class** `OllamaHelperSpecialist`:\n  - Empty input → `empty_input`.\n  - Calls Ollama at `/api/chat`, uses `_SYSTEM_PROMPT`, sends JSON payload.\n  - Returns `SpecialistOutcome` with context item (`kind=\"note\"`).\n- **Handlers**: `_NoRedirectHandler` raises `SpecialistRuntimeError` on redirects.\n\n**`tests/test_ollama_helper.py`** (new file, 313 lines)\n- Tests: unverified notes, secret/path redaction, gate integration, URL validation (loopback only), invalid scalar fields, empty input, oversized input, HTTP errors → `SpecialistRuntimeError`, connection/timeout → `SpecialistRuntimeError`, invalid JSON response.\n\n--- \n\nAll details preserved: exact paths, line numbers (relative to diffs), error names (`SpecialistInputError`, `SpecialistRuntimeError`, `ConfigError`, etc.), and missing details omitted per instruction."
+      },
+      "A": {
+        "input_tokens_proxy": 7704,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.8968,
+      "facts": {
+        "total": 12,
+        "preserved": 4,
+        "lost_by_model": 8,
+        "lost_by_redaction": 0,
+        "missing": [
+          "OverflowError",
+          "HTTPError",
+          "URLError",
+          "HTTPException",
+          "TimeoutError",
+          "OSError",
+          "UnicodeDecodeError",
+          "JSONDecodeError"
+        ],
+        "preservation_ratio": 0.3333
+      }
+    },
+    {
+      "case_id": "pytest_full_log",
+      "description": "full pytest run (exit 1) with coverage report",
+      "input_sha256": "08ecf7aa7820ac08871ae44054c30ed5f0300a2c65d67e7971919a28e447af73",
+      "input_chars_raw": 17013,
+      "status": "measured",
+      "input_chars_redacted": 16940,
+      "B": {
+        "latency_ms": 33498.0,
+        "prompt_eval_count": 5444,
+        "eval_count": 682,
+        "prompt_eval_duration_ms": 11829.3,
+        "eval_duration_ms": 21465.0,
+        "total_duration_ms": 33440.3,
+        "done_reason": "stop",
+        "summary_chars": 2395,
+        "summary": "**Context Note: Unverified LLM Context Summary**\n\n**Input Source:** Test execution log (pytest output) for a project repository containing windup-gate integration tests.\n**Status:** **4 Failed**, 705 Passed, 1 Skipped.\n\n**Summary of Failures:**\n\n1.  **Test:** `tests/test_eval_enrich.py::test_real_wg046_dataset_is_valid_and_balanced`\n    *   **Error:** `EvalDatasetError: [REDACTED_PATH] Systems/Private_Coding_Projects/windup-gate/data/eval_enrich/tasks.jsonl:55: expected_lines src/windup_gate/specialists/intent.py:33-136 exceeds file length (131 lines)`\n    *   **Cause:** A validation check failed in `load_tasks` which expected a specific line range but the actual file contained only 131 lines (less than the requested 136).\n    *   **File Path:** `[REDACTED_PATH] Systems/Private_Coding_Projects/windup-gate/data/eval_enrich/tasks.jsonl`\n\n2.  **Test:** `tests/test_hook_script.py::test_hook_preserves_trailing_newlines_in_prompt`\n    *   **Error:** `FileNotFoundError: [Errno 2] No such file or directory: '/private/var/folders/sd/r0j8s4jd607ghlz307y614cr0000gn/T/pytest-of-maciejklimczyk/pytest-900/test_hook_preserves_trailing_n0/args.json'`\n    *   **Cause:** The test attempts to read a record JSON file created during fixture setup, but the filesystem path does not exist at runtime.\n\n3.  **Test:** `tests/test_hook_script.py::test_hook_fails_open_when_cli_exits_nonzero_with_stdout`\n    *   **Error:** `AssertionError: assert False` (specifically on `record.exists()`)\n    *   **Cause:** Similar to the previous test, the record file referenced by the test fixture does not exist on the disk.\n\n4.  **Test:** `tests/test_hook_script.py::test_hook_uses_xdg_runtime_socket_without_home`\n    *   **Error:** `FileNotFoundError: [Errno 2] No such file or directory: '/private/var/folders/sd/r0j8s4jd607ghlz307y614cr0000gn/T/pytest-of-maciejklimczyk/pytest-900/test_hook_uses_xdg_runtime_soc0/args.json'`\n    *   **Cause:** The test attempts to read a record JSON file that is missing from the filesystem.\n\n**Coverage Summary:**\n*   **Overall Coverage:** 93%\n*   **Total Statements:** 3675\n*   **Missed Statements:** 241\n\n**Note:** File paths containing `[REDACTED_PATH]` have been obfuscated for security reasons in the error description. The root causes appear to be test environment setup issues (missing temporary files) and data validation logic failures regarding file line counts."
+      },
+      "A": {
+        "input_tokens_proxy": 5444,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.8747,
+      "facts": {
+        "total": 13,
+        "preserved": 4,
+        "lost_by_model": 9,
+        "lost_by_redaction": 0,
+        "missing": [
+          "JSONDecodeError",
+          "tests/test_eval_enrich.py:28",
+          "benchmarks/eval_enrich.py:185",
+          "tests/test_hook_script.py:75",
+          "local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/pathlib/_local.py:546",
+          "local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/pathlib/_abc.py:632",
+          "local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/pathlib/_local.py:537",
+          "tests/test_hook_script.py:122",
+          "tests/test_hook_script.py:135"
+        ],
+        "preservation_ratio": 0.3077
+      }
+    },
+    {
+      "case_id": "src_server_py",
+      "description": "full source file src/windup_gate/server.py",
+      "input_sha256": "c50ad8abd2947e22d3629284f417731a93ba1cd5867aa4f89de4194a98188f78",
+      "input_chars_raw": 24875,
+      "status": "measured",
+      "input_chars_redacted": 24945,
+      "B": {
+        "latency_ms": 9327.4,
+        "prompt_eval_count": 6190,
+        "eval_count": 230,
+        "prompt_eval_duration_ms": 344.6,
+        "eval_duration_ms": 7335.2,
+        "total_duration_ms": 9287.0,
+        "done_reason": "stop",
+        "summary_chars": 944,
+        "summary": "This file defines a Python local loopback HTTP server (`windup-gate`) capable of running as either a TCP listener or a Unix-domain socket. It wraps a `BuiltGate` instance, provides thread-safe locking and warmup logic for specialists, and handles preflight requests over the network via HTTP (bound strictly to `127.0.0.1`).\n\n**Key Components & Usage Patterns:**\n\n*   **`create_server`**: Factory function accepting `host`, `port`, or `socket_path`.\n*   **`preflight_via_daemon`**: Main entry point for sending a preflight request; fails fast without blocking.\n*   **`check_health`**: Queries the `/health` endpoint.\n*   **Constraints**: Strictly loopback (`127.0.0.1` or Unix socket), no external network exposure, specific auth token handling via Bearer tokens.\n*   **Dependencies**: Relies on `from windup_gate.config import BuiltGate`, `from windup_gate.specialists.base import SpecialistError`, and internal types from `windup_gate.types`."
+      },
+      "A": {
+        "input_tokens_proxy": 6190,
+        "token_note": "proxy: bonsai-2:4b tokenizer on the redacted input (prompt_eval_count)"
+      },
+      "token_reduction_ratio": 0.9628,
+      "facts": {
+        "total": 17,
+        "preserved": 1,
+        "lost_by_model": 16,
+        "lost_by_redaction": 0,
+        "missing": [
+          "ValueError",
+          "UnicodeEncodeError",
+          "DaemonBusyError",
+          "RuntimeError",
+          "BrokenPipeError",
+          "ConnectionResetError",
+          "UnicodeDecodeError",
+          "JSONDecodeError",
+          "RecursionError",
+          "ConnectionRefusedError",
+          "FileNotFoundError",
+          "OSError",
+          "PermissionError",
+          "TypeError",
+          "HTTPException",
+          "TimeoutError"
+        ],
+        "preservation_ratio": 0.0588
+      }
+    }
+  ],
+  "aggregate": {
+    "cases_total": 4,
+    "cases_measured": 4,
+    "mean_token_reduction_ratio": 0.9035,
+    "mean_fact_preservation_ratio": 0.2374,
+    "mean_B_latency_ms": 29764.2,
+    "total_B_latency_ms": 119056.8
+  },
+  "specialist_smoke": {
+    "status": "skipped_by_flag"
+  },
+  "measured": true
+}
