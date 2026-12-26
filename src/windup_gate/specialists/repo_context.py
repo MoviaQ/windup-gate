@@ -192,10 +192,16 @@ def _filter_git_status(raw_output: str) -> list[str]:
 def _collect_git_context(workspace_root: Path, timeout_sec: float) -> tuple[str | None, str | None]:
     """Return ``(git_context_text, note)`` without mutating the repository."""
     try:
-        probe = _run_git(workspace_root, ("rev-parse", "--is-inside-work-tree"), timeout_sec)
+        probe = _run_git(workspace_root, ("rev-parse", "--show-toplevel"), timeout_sec)
     except FileNotFoundError:
         return None, "git unavailable; returned filesystem repo map only"
-    if probe.returncode != 0 or probe.stdout.strip() != "true":
+    if probe.returncode != 0 or not probe.stdout.strip():
+        return None, None
+    try:
+        toplevel = Path(probe.stdout.strip()).resolve()
+    except OSError:
+        return None, None
+    if toplevel != workspace_root:
         return None, None
 
     sections: list[str] = []

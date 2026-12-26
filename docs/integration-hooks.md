@@ -219,3 +219,44 @@ bez sieci, prompt `Jaki to język?` + tekst docelowy po polsku):
 Ograniczenia pomiaru: dla małych prób (`n=3`, `n=5`) podajemy medianę i maksimum zamiast
 percentyla p95. Wyniki dotyczą jednego komputera i konkretnych wag lokalnych; nie mierzą
 czasu odpowiedzi dużego LLM ani przyszłego adaptera `anna-grep` (WG-022/WG-023).
+
+## 6. Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)
+
+Zamiast uruchamiać osobnego daemona i hook `UserPromptSubmit`, możesz wystawić lokalnych
+specjalistów read-only oraz `gate_preflight` bezpośrednio jako serwer MCP przez `stdio`
+(JSON-RPC 2.0 po `stdin`/`stdout`, logi diagnostyczne wyłącznie na `stderr`, zero sieci
+i zero dodatkowych zależności):
+
+```bash
+# Tryb zero-config: 4 deterministyczne narzędzia koderskie + gate_preflight
+.venv/bin/windup-gate mcp --workspace "$PWD"
+
+# Z plikiem gate.toml (tylko włączeni offline specjaliści z configu + gate_preflight)
+.venv/bin/windup-gate mcp --config gate.toml --workspace "$PWD"
+
+# Z gate.toml ORAZ wbudowanymi narzędziami koderskimi
+.venv/bin/windup-gate mcp --config gate.toml --workspace "$PWD" --coding-tools
+```
+
+Flaga `--workspace` ustawia domyślny katalog roboczy i jednocześnie działa jak granica
+bezpieczeństwa (fail-closed: żadne wywołanie narzędzia nie może wyjść poza ten katalog,
+również przez symlink). Wszystkie odpowiedzi przechodzą przez budżet `Policy` i redakcję
+sekretów; `completed` wynosi `true` wyłącznie dla pomyślnego specjalisty `mode="solve"`
+albo `route == "local"` w `gate_preflight`. Specjalista `ollama_helper` (wywołujący HTTP)
+jest celowo pomijany w offline trybie MCP.
+
+### Przykładowa konfiguracja klienta MCP (np. `.mcp.json` dla Claude Code / OpenCode)
+
+```json
+{
+  "mcpServers": {
+    "windup-gate": {
+      "command": "/SCIEZKA/DO/windup-gate/.venv/bin/windup-gate",
+      "args": ["mcp", "--workspace", "/SCIEZKA/DO/TWOJEGO/REPO"]
+    }
+  }
+}
+```
+
+Jeśli chcesz dołożyć również skonfigurowanych specjalistów z `gate.toml` (np. `tool_hints`
+lub `detect_language`), dodaj w `args`: `"--config", "/SCIEZKA/DO/gate.toml", "--coding-tools"`.
