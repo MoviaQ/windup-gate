@@ -3,6 +3,8 @@
 import http.client
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -195,8 +197,27 @@ def test_measure_case_maps_http_exception_to_ollama_error(monkeypatch):
     assert "NOT-HTTP" in result["error"]
 
 
+def _git_history_available(sha: str) -> bool:
+    """True when the commit exists locally (false in shallow CI checkouts)."""
+    git_bin = shutil.which("git")
+    if git_bin is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [git_bin, "cat-file", "-e", f"{sha}^{{commit}}"],
+            cwd=ROOT,
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
+
+
 def test_build_cases_from_repo_artifacts(monkeypatch, tmp_path: Path):
     module = _load_module(monkeypatch)
+    if not _git_history_available("9cbf791"):
+        pytest.skip("full git history required (shallow CI checkout)")
     pytest_log = tmp_path / "pytest.log"
     pytest_log.write_text("FAILED tests/test_x.py::test_y\n", encoding="utf-8")
     cases, skipped = module.build_cases(
