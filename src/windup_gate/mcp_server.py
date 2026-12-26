@@ -6,9 +6,10 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, BinaryIO, TextIO
 
 from windup_gate.config import BuiltGate, GateConfig, build_gate
+from windup_gate.formatting import format_context_block
 from windup_gate.policy import Policy
 from windup_gate.specialists.base import (
     LocalSpecialist,
@@ -56,38 +57,9 @@ READ_ONLY_ANNOTATIONS: dict[str, bool] = {
 
 _DISALLOWED_MCP_SPECIALISTS = frozenset({"ollama_helper"})
 
-_TOOL_DESCRIPTIONS: dict[str, str] = {
-    "gate_preflight": (
-        "Run local read-only pre-flight routing through Gate without calling an external LLM. "
-        "completed is true only when route is 'local'."
-    ),
-    "repo_context": (
-        "Return a read-only file map and optional Git summary for a workspace, "
-        "skipping sensitive files and secrets."
-    ),
-    "search_code": (
-        "Search local file names and source text in a workspace and return short redacted snippets."
-    ),
-    "select_tests": (
-        "Map changed files (from git diff or changed_files) to related test files "
-        "without running tests."
-    ),
-    "localize_error": (
-        "Parse a Python traceback and return redacted code snippets around local frames "
-        "inside the workspace."
-    ),
-    "tool_hints": (
-        "Match a task description against the configured local tool catalog by keywords "
-        "without executing any tool."
-    ),
-    "detect_language": (
-        "Detect the language of target_text locally using configured windup-language-recog "
-        "weights, preserving uncertainty ('und')."
-    ),
-}
-
-_WORKSPACE_SPECIALISTS = frozenset(
-    {"repo_context", "search_code", "select_tests", "localize_error"}
+_GATE_PREFLIGHT_DESCRIPTION = (
+    "Run local read-only pre-flight routing through Gate without calling an external LLM. "
+    "completed is true only when route is 'local'."
 )
 
 
@@ -282,6 +254,204 @@ class _ToolSpec:
     handler: Callable[[Mapping[str, Any]], tuple[dict[str, Any], bool]]
 
 
+@dataclass(frozen=True)
+class _SpecialistBinding:
+    description: str
+    build_schema: Callable[[bool], dict[str, Any]]
+    build_request: Callable[["MCPServer", Mapping[str, Any]], Request]
+
+
+def _schema_repo_context(has_default: bool) -> dict[str, Any]:
+    return _tool_schema(
+        {"workspace": _workspace_property(has_default)},
+        required=() if has_default else ("workspace",),
+    )
+
+
+def _request_repo_context(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"workspace"}))
+    raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
+    return Request(text="repo_context", workspace=server._resolve_workspace(raw_ws, required=True))
+
+
+def _schema_search_code(has_default: bool) -> dict[str, Any]:
+    req = ("query",) if has_default else ("query", "workspace")
+    return _tool_schema(
+        {
+            "query": {"type": "string", "description": "Search query or identifier."},
+            "workspace": _workspace_property(has_default),
+        },
+        required=req,
+    )
+
+
+def _request_search_code(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"query", "workspace"}))
+    query = _require_str_arg(arguments, "query", max_chars=server.policy.max_chars)
+    raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
+    workspace = server._resolve_workspace(raw_ws, required=True)
+    return Request(text=query, workspace=workspace, extra={"query": query})
+
+
+def _schema_select_tests(has_default: bool) -> dict[str, Any]:
+    return _tool_schema(
+        {
+            "workspace": _workspace_property(has_default),
+            "changed_files": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional workspace-relative paths; defaults to git diff.",
+            },
+        },
+        required=() if has_default else ("workspace",),
+    )
+
+
+def _request_select_tests(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"workspace", "changed_files"}))
+    raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
+    workspace = server._resolve_workspace(raw_ws, required=True)
+    changed = _require_str_list_arg(arguments, "changed_files")
+    extra: dict[str, Any] = {} if changed is None else {"changed_files": changed}
+    return Request(text="select_tests", workspace=workspace, extra=extra)
+
+
+def _schema_localize_error(has_default: bool) -> dict[str, Any]:
+    req = ("traceback",) if has_default else ("traceback", "workspace")
+    return _tool_schema(
+        {
+            "traceback": {
+                "type": "string",
+                "description": "Python traceback containing File/line frames.",
+            },
+            "workspace": _workspace_property(has_default),
+        },
+        required=req,
+    )
+
+
+def _request_localize_error(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"traceback", "workspace"}))
+    traceback_text = _require_str_arg(arguments, "traceback", max_chars=server.policy.max_chars)
+    raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
+    workspace = server._resolve_workspace(raw_ws, required=True)
+    return Request(text=traceback_text, workspace=workspace)
+
+
+def _schema_detect_language(has_default: bool) -> dict[str, Any]:
+    del has_default
+    return _tool_schema(
+        {
+            "target_text": {
+                "type": "string",
+                "description": "Text whose language should be identified.",
+            }
+        },
+        required=("target_text",),
+    )
+
+
+def _request_detect_language(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"target_text"}))
+    target = _require_str_arg(arguments, "target_text", max_chars=server.policy.max_chars)
+    return Request(text="detect_language", target_text=target)
+
+
+def _schema_tool_hints(has_default: bool) -> dict[str, Any]:
+    del has_default
+    return _tool_schema(
+        {
+            "text": {
+                "type": "string",
+                "description": "Task description to match against the tool catalog.",
+            }
+        },
+        required=("text",),
+    )
+
+
+def _request_tool_hints(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"text"}))
+    text = _require_str_arg(arguments, "text", max_chars=server.policy.max_chars)
+    return Request(text=text)
+
+
+def _schema_generic_specialist(has_default: bool) -> dict[str, Any]:
+    return _tool_schema(
+        {
+            "text": {"type": "string", "description": "Input text for specialist."},
+            "workspace": _workspace_property(has_default),
+        },
+        required=("text",),
+    )
+
+
+def _request_generic_specialist(server: "MCPServer", arguments: Mapping[str, Any]) -> Request:
+    _reject_unknown_args(arguments, frozenset({"text", "workspace"}))
+    text = _require_str_arg(arguments, "text", max_chars=server.policy.max_chars)
+    raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
+    workspace = server._resolve_workspace(raw_ws, required=False)
+    return Request(text=text, workspace=workspace)
+
+
+_SPECIALIST_BINDINGS: dict[str, _SpecialistBinding] = {
+    "repo_context": _SpecialistBinding(
+        description=(
+            "Return a read-only file map and optional Git summary for a workspace, "
+            "skipping sensitive files and secrets."
+        ),
+        build_schema=_schema_repo_context,
+        build_request=_request_repo_context,
+    ),
+    "search_code": _SpecialistBinding(
+        description=(
+            "Search local file names and source text in a workspace and return short "
+            "redacted snippets."
+        ),
+        build_schema=_schema_search_code,
+        build_request=_request_search_code,
+    ),
+    "select_tests": _SpecialistBinding(
+        description=(
+            "Map changed files (from git diff or changed_files) to related test files "
+            "without running tests."
+        ),
+        build_schema=_schema_select_tests,
+        build_request=_request_select_tests,
+    ),
+    "localize_error": _SpecialistBinding(
+        description=(
+            "Parse a Python traceback and return redacted code snippets around local frames "
+            "inside the workspace."
+        ),
+        build_schema=_schema_localize_error,
+        build_request=_request_localize_error,
+    ),
+    "detect_language": _SpecialistBinding(
+        description=(
+            "Detect the language of target_text locally using configured windup-language-recog "
+            "weights, preserving uncertainty ('und')."
+        ),
+        build_schema=_schema_detect_language,
+        build_request=_request_detect_language,
+    ),
+    "tool_hints": _SpecialistBinding(
+        description=(
+            "Match a task description against the configured local tool catalog by keywords "
+            "without executing any tool."
+        ),
+        build_schema=_schema_tool_hints,
+        build_request=_request_tool_hints,
+    ),
+}
+
+_DEFAULT_SPECIALIST_BINDING = _SpecialistBinding(
+    description="Local read-only specialist.",
+    build_schema=_schema_generic_specialist,
+    build_request=_request_generic_specialist,
+)
+
+
 def _coding_specialists() -> tuple[LocalSpecialist, ...]:
     return (
         RepoContextSpecialist(),
@@ -351,83 +521,21 @@ class MCPServer:
             if base_name not in self._tools
             else f"{base_name}_{label or len(self._tools)}"
         )
-        has_default = self.default_workspace is not None
-        ws_req: tuple[str, ...] = () if has_default else ("workspace",)
-
-        if base_name == "repo_context":
-            schema = _tool_schema({"workspace": _workspace_property(has_default)}, required=ws_req)
-        elif base_name == "search_code":
-            schema = _tool_schema(
-                {
-                    "query": {"type": "string", "description": "Search query or identifier."},
-                    "workspace": _workspace_property(has_default),
-                },
-                required=("query", *ws_req),
-            )
-        elif base_name == "select_tests":
-            schema = _tool_schema(
-                {
-                    "workspace": _workspace_property(has_default),
-                    "changed_files": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": ("Optional workspace-relative paths; defaults to git diff."),
-                    },
-                },
-                required=ws_req,
-            )
-        elif base_name == "localize_error":
-            schema = _tool_schema(
-                {
-                    "traceback": {
-                        "type": "string",
-                        "description": "Python traceback containing File/line frames.",
-                    },
-                    "workspace": _workspace_property(has_default),
-                },
-                required=("traceback", *ws_req),
-            )
-        elif base_name == "detect_language":
-            schema = _tool_schema(
-                {
-                    "target_text": {
-                        "type": "string",
-                        "description": "Text whose language should be identified.",
-                    }
-                },
-                required=("target_text",),
-            )
-        elif base_name == "tool_hints":
-            schema = _tool_schema(
-                {
-                    "text": {
-                        "type": "string",
-                        "description": "Task description to match against the tool catalog.",
-                    }
-                },
-                required=("text",),
-            )
-        else:
-            schema = _tool_schema(
-                {
-                    "text": {"type": "string", "description": "Input text for specialist."},
-                    "workspace": _workspace_property(has_default),
-                },
-                required=("text",),
-            )
-
-        description = _TOOL_DESCRIPTIONS.get(
-            base_name, f"Local read-only specialist '{base_name}' (mode={specialist.mode})."
+        binding = _SPECIALIST_BINDINGS.get(base_name, _DEFAULT_SPECIALIST_BINDING)
+        description = (
+            binding.description
+            if base_name in _SPECIALIST_BINDINGS
+            else f"Local read-only specialist '{base_name}' (mode={specialist.mode})."
         )
 
         def _invoke(arguments: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
-            return self._call_specialist(specialist, arguments)
+            return self._call_specialist(specialist, binding, arguments)
 
         self._register_tool(
             _ToolSpec(
                 name=tool_name,
                 description=description,
-                input_schema=schema,
+                input_schema=binding.build_schema(self.default_workspace is not None),
                 handler=_invoke,
             )
         )
@@ -437,7 +545,7 @@ class MCPServer:
         self._register_tool(
             _ToolSpec(
                 name="gate_preflight",
-                description=_TOOL_DESCRIPTIONS["gate_preflight"],
+                description=_GATE_PREFLIGHT_DESCRIPTION,
                 input_schema=_tool_schema(
                     {
                         "text": {"type": "string", "description": "Original user prompt."},
@@ -471,49 +579,6 @@ class MCPServer:
                 if specialist.name not in registered_names:
                     self._register_specialist_tool(specialist, label=None)
                     registered_names.add(specialist.name)
-
-    def _build_specialist_request(
-        self, specialist: LocalSpecialist, arguments: Mapping[str, Any]
-    ) -> Request:
-        name = specialist.name
-        max_chars = self.policy.max_chars
-        if name == "repo_context":
-            _reject_unknown_args(arguments, frozenset({"workspace"}))
-            raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
-            workspace = self._resolve_workspace(raw_ws, required=True)
-            return Request(text="repo_context", workspace=workspace)
-        if name == "search_code":
-            _reject_unknown_args(arguments, frozenset({"query", "workspace"}))
-            query = _require_str_arg(arguments, "query", max_chars=max_chars)
-            raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
-            workspace = self._resolve_workspace(raw_ws, required=True)
-            return Request(text=query, workspace=workspace, extra={"query": query})
-        if name == "select_tests":
-            _reject_unknown_args(arguments, frozenset({"workspace", "changed_files"}))
-            raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
-            workspace = self._resolve_workspace(raw_ws, required=True)
-            changed = _require_str_list_arg(arguments, "changed_files")
-            extra: dict[str, Any] = {} if changed is None else {"changed_files": changed}
-            return Request(text="select_tests", workspace=workspace, extra=extra)
-        if name == "localize_error":
-            _reject_unknown_args(arguments, frozenset({"traceback", "workspace"}))
-            traceback_text = _require_str_arg(arguments, "traceback", max_chars=max_chars)
-            raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
-            workspace = self._resolve_workspace(raw_ws, required=True)
-            return Request(text=traceback_text, workspace=workspace)
-        if name == "detect_language":
-            _reject_unknown_args(arguments, frozenset({"target_text"}))
-            target = _require_str_arg(arguments, "target_text", max_chars=max_chars)
-            return Request(text="detect_language", target_text=target)
-        if name == "tool_hints":
-            _reject_unknown_args(arguments, frozenset({"text"}))
-            text = _require_str_arg(arguments, "text", max_chars=max_chars)
-            return Request(text=text)
-        _reject_unknown_args(arguments, frozenset({"text", "workspace"}))
-        text = _require_str_arg(arguments, "text", max_chars=max_chars)
-        raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
-        workspace = self._resolve_workspace(raw_ws, required=name in _WORKSPACE_SPECIALISTS)
-        return Request(text=text, workspace=workspace)
 
     def _format_specialist_outcome(
         self, specialist: LocalSpecialist, outcome: SpecialistOutcome
@@ -560,10 +625,13 @@ class MCPServer:
         }, False
 
     def _call_specialist(
-        self, specialist: LocalSpecialist, arguments: Mapping[str, Any]
+        self,
+        specialist: LocalSpecialist,
+        binding: _SpecialistBinding,
+        arguments: Mapping[str, Any],
     ) -> tuple[dict[str, Any], bool]:
         try:
-            request = self._build_specialist_request(specialist, arguments)
+            request = binding.build_request(self, arguments)
             ineligible = specialist.can_handle(request)
             if ineligible:
                 return {"error": _redact_secrets(ineligible)}, True
@@ -616,8 +684,6 @@ class MCPServer:
         if decision.error is not None:
             payload["error"] = _redact_secrets(decision.error)
         if include_block:
-            from windup_gate.cli import format_context_block
-
             block = format_context_block(decision, redact_secrets=True)
             payload["context_block"] = block or None
         return payload, False
@@ -716,6 +782,18 @@ class MCPServer:
             return self._handle_tools_call(request_id, params)
         return _error_response(request_id, JSONRPC_METHOD_NOT_FOUND, f"Method not found: {method}")
 
+    def handle_payload(self, payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+        if isinstance(payload, list):
+            if not payload:
+                return _error_response(
+                    None, JSONRPC_INVALID_REQUEST, "Batch request must not be empty"
+                )
+            responses = [
+                reply for item in payload if (reply := self.handle_message(item)) is not None
+            ]
+            return responses or None
+        return self.handle_message(payload)
+
     def handle_line(self, line: str) -> str | None:
         if not line.strip():
             return None
@@ -731,36 +809,70 @@ class MCPServer:
             return _dumps_compact_json(
                 _error_response(None, JSONRPC_PARSE_ERROR, f"Parse error: {exc}")
             )
-        response = self.handle_message(payload)
+        response = self.handle_payload(payload)
         if response is None:
             return None
         return _dumps_compact_json(response)
 
-    def serve_stdio(
-        self,
-        in_stream: TextIO | None = None,
-        out_stream: TextIO | None = None,
-    ) -> None:
-        reader = sys.stdin if in_stream is None else in_stream
-        writer = sys.stdout if out_stream is None else out_stream
-        try:
-            while True:
+    def _drain_oversized_line(self, reader: BinaryIO | TextIO) -> None:
+        while True:
+            tail = reader.readline(MAX_MESSAGE_BYTES)
+            if (
+                not tail
+                or (isinstance(tail, bytes) and tail.endswith(b"\n"))
+                or (isinstance(tail, str) and tail.endswith("\n"))
+            ):
+                break
+
+    def _serve_stream(self, reader: BinaryIO | TextIO, writer: TextIO) -> None:
+        while True:
+            try:
                 chunk = reader.readline(MAX_MESSAGE_BYTES + 1)
-                if not chunk:
-                    break
+            except UnicodeDecodeError as exc:
+                reply: str | None = _dumps_compact_json(
+                    _error_response(None, JSONRPC_PARSE_ERROR, f"Parse error: {exc}")
+                )
+                writer.write(reply + "\n")
+                writer.flush()
+                continue
+            if not chunk:
+                break
+            if isinstance(chunk, bytes):
+                if len(chunk) > MAX_MESSAGE_BYTES and not chunk.endswith(b"\n"):
+                    self._drain_oversized_line(reader)
+                    reply = _dumps_compact_json(
+                        _error_response(None, JSONRPC_PARSE_ERROR, "Message exceeds maximum size")
+                    )
+                else:
+                    try:
+                        line = chunk.decode("utf-8", errors="strict")
+                    except UnicodeDecodeError as exc:
+                        reply = _dumps_compact_json(
+                            _error_response(None, JSONRPC_PARSE_ERROR, f"Parse error: {exc}")
+                        )
+                    else:
+                        reply = self.handle_line(line)
+            else:
                 if len(chunk) > MAX_MESSAGE_BYTES and not chunk.endswith("\n"):
-                    while True:
-                        tail = reader.readline(MAX_MESSAGE_BYTES)
-                        if not tail or tail.endswith("\n"):
-                            break
+                    self._drain_oversized_line(reader)
                     reply = _dumps_compact_json(
                         _error_response(None, JSONRPC_PARSE_ERROR, "Message exceeds maximum size")
                     )
                 else:
                     reply = self.handle_line(chunk)
-                if reply is not None:
-                    writer.write(reply + "\n")
-                    writer.flush()
+            if reply is not None:
+                writer.write(reply + "\n")
+                writer.flush()
+
+    def serve_stdio(
+        self,
+        in_stream: BinaryIO | TextIO | None = None,
+        out_stream: TextIO | None = None,
+    ) -> None:
+        reader: BinaryIO | TextIO = sys.stdin.buffer if in_stream is None else in_stream
+        writer = sys.stdout if out_stream is None else out_stream
+        try:
+            self._serve_stream(reader, writer)
         except (KeyboardInterrupt, BrokenPipeError):
             return
 

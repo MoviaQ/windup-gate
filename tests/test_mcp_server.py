@@ -847,3 +847,66 @@ def test_cli_mcp_error_exits_cleanly_without_stdout_and_supports_telemetry(tmp_p
     entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     assert len(entries) == 1
     assert entries[0]["route"] == "assist"
+
+
+def test_invalid_utf8_stdin_recovers_with_parse_error_in_subprocess(tmp_path: Path) -> None:
+    ping1 = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+    bad_utf8 = b"\xff\xfe\n"
+    ping2 = b'{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+    proc = subprocess.run(
+        [sys.executable, "-m", "windup_gate", "mcp", "--workspace", str(tmp_path)],
+        input=ping1 + bad_utf8 + ping2,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+    replies = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line]
+    assert len(replies) == 3
+    assert replies[0] == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert replies[1]["id"] is None
+    assert replies[1]["error"]["code"] == -32700
+    assert replies[2] == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+
+def test_jsonrpc_batch_requests_and_edge_cases(tmp_path: Path) -> None:
+    server = build_mcp_server(default_workspace=tmp_path)
+
+    mixed_batch = server.handle_line(
+        json.dumps(
+            [
+                {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+                123,
+            ]
+        )
+    )
+    assert mixed_batch is not None
+    parsed = json.loads(mixed_batch)
+    assert isinstance(parsed, list)
+    assert len(parsed) == 3
+    assert parsed[0] == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert parsed[1] == {"jsonrpc": "2.0", "id": 2, "result": {}}
+    assert parsed[2]["error"]["code"] == -32600
+
+    notif_only = server.handle_line(
+        json.dumps([{"jsonrpc": "2.0", "method": "notifications/initialized"}])
+    )
+    assert notif_only is None
+
+    empty_batch = server.handle_line("[]")
+    assert empty_batch is not None
+    assert json.loads(empty_batch)["error"]["code"] == -32600
+
+    in_bytes = io.BytesIO(
+        b'[{"jsonrpc":"2.0","id":"b1","method":"ping"}]\n'
+        b"\x80invalid\n"
+        b'{"jsonrpc":"2.0","id":"b2","method":"ping"}\n'
+    )
+    out_text = io.StringIO()
+    server.serve_stdio(in_stream=in_bytes, out_stream=out_text)
+    out_lines = [json.loads(line) for line in out_text.getvalue().splitlines() if line.strip()]
+    assert out_lines[0] == [{"jsonrpc": "2.0", "id": "b1", "result": {}}]
+    assert out_lines[1]["error"]["code"] == -32700
+    assert out_lines[2] == {"jsonrpc": "2.0", "id": "b2", "result": {}}
