@@ -1,5 +1,6 @@
 import io
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -910,3 +911,202 @@ def test_jsonrpc_batch_requests_and_edge_cases(tmp_path: Path) -> None:
     assert out_lines[0] == [{"jsonrpc": "2.0", "id": "b1", "result": {}}]
     assert out_lines[1]["error"]["code"] == -32700
     assert out_lines[2] == {"jsonrpc": "2.0", "id": "b2", "result": {}}
+
+
+def test_security_invariants_offline_batch_cap_changed_files_and_parent_git(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "gate.toml"
+    cfg_path.write_text(
+        "[router]\n"
+        'kind = "rules"\n'
+        "\n"
+        "[specialists.summarize]\n"
+        "enabled = true\n"
+        'kind = "ollama_helper"\n',
+        encoding="utf-8",
+    )
+    server = build_mcp_server(
+        config=load_config(cfg_path),
+        default_workspace=tmp_path,
+        err_stream=io.StringIO(),
+    )
+    assert "summarize" not in server.built.gate.specialists
+    pf_resp = _rpc(
+        server,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "gate_preflight", "arguments": {"text": "Streść ten tekst proszę"}},
+        },
+    )
+    assert pf_resp is not None
+    pf_data, pf_err = _tool_payload(pf_resp)
+    assert pf_err is False
+    assert pf_data["route"] == "assist"
+    assert pf_data["completed"] is False
+
+    oversized_batch = server.handle_line(
+        json.dumps([{"jsonrpc": "2.0", "id": i, "method": "ping"} for i in range(40)])
+    )
+    assert oversized_batch is not None
+    assert json.loads(oversized_batch)["error"]["code"] == -32600
+
+    tight_server = MCPServer(
+        BuiltGate(gate=Gate(_StubRouter("code_help"), Policy(max_chars=50))),
+        default_workspace=tmp_path,
+        include_coding_tools=True,
+    )
+    huge_changed = _rpc(
+        tight_server,
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "select_tests",
+                "arguments": {
+                    "changed_files": ["src/" + "a" * 30 + ".py", "src/" + "b" * 30 + ".py"]
+                },
+            },
+        },
+    )
+    assert huge_changed is not None
+    hc_data, hc_err = _tool_payload(huge_changed)
+    assert hc_err is True
+    assert hc_data["error"] == "input_too_long"
+
+    parent_repo = tmp_path / "parent_repo"
+    sub_ws = parent_repo / "sub"
+    sibling = parent_repo / "sibling"
+    sub_ws.mkdir(parents=True)
+    sibling.mkdir(parents=True)
+    (sub_ws / "inside.py").write_text("x = 1\n", encoding="utf-8")
+    (sibling / "secret_sibling.py").write_text("y = 2\n", encoding="utf-8")
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    subprocess.run([git_bin, "init", str(parent_repo)], check=True, capture_output=True)
+    subprocess.run(
+        [git_bin, "-C", str(parent_repo), "config", "user.email", "t@example.com"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [git_bin, "-C", str(parent_repo), "config", "user.name", "Test"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [git_bin, "-C", str(parent_repo), "add", "."],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [git_bin, "-C", str(parent_repo), "commit", "-m", "parent secret commit"],
+        check=True,
+        capture_output=True,
+    )
+
+    sub_server = build_mcp_server(default_workspace=sub_ws)
+    repo_resp = _rpc(
+        sub_server,
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "repo_context", "arguments": {}},
+        },
+    )
+    assert repo_resp is not None
+    repo_data, repo_err = _tool_payload(repo_resp)
+    assert repo_err is False
+    dumped = json.dumps(repo_data)
+    assert "inside.py" in dumped
+    assert "secret_sibling.py" not in dumped
+    assert "parent secret commit" not in dumped
+
+
+def test_security_runtime_errors_and_secret_redaction_never_crash_stdio(tmp_path: Path) -> None:
+    class _BrokenNanSolve:
+        name = "detect_language"
+        mode: SpecialistMode = "solve"
+
+        def can_handle(self, request: Request) -> str | None:
+            del request
+            return None
+
+        def run(self, request: Request) -> SpecialistOutcome:
+            del request
+            return SpecialistOutcome(
+                specialist=self.name,
+                mode="solve",
+                accepted=True,
+                reason="ok",
+                model_version="v1",
+                payload={"score": float("nan")},
+            )
+
+    class _OsErrorRouter:
+        labels: tuple[str, ...] = ("code_help", "other")
+        model_version = "err-router"
+
+        def predict(self, text: str) -> Prediction:
+            del text
+            raise OSError("failed with sk-secret12345678901234567890")
+
+    err_buf = io.StringIO()
+    nan_server = MCPServer(
+        BuiltGate(
+            gate=Gate(
+                _StubRouter("detect_language"),
+                Policy(),
+                specialists={"detect_language": _BrokenNanSolve()},
+            )
+        ),
+        default_workspace=tmp_path,
+        err_stream=err_buf,
+    )
+    nan_reply = nan_server.handle_line(
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "detect_language", "arguments": {"target_text": "hi"}},
+            }
+        )
+    )
+    assert nan_reply is not None
+    assert json.loads(nan_reply)["error"]["code"] == -32603
+
+    pf_err_server = MCPServer(
+        BuiltGate(gate=Gate(_OsErrorRouter(), Policy())),
+        default_workspace=tmp_path,
+        err_stream=err_buf,
+    )
+    pf_resp = _rpc(
+        pf_err_server,
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "gate_preflight", "arguments": {"text": "hello"}},
+        },
+    )
+    assert pf_resp is not None
+    pf_data, is_err = _tool_payload(pf_resp)
+    assert is_err is True
+    assert "sk-secret12345678901234567890" not in json.dumps(pf_data)
+    assert "[REDACTED_SECRET]" in pf_data["error"]
+
+    secret_method = _rpc(
+        pf_err_server,
+        {"jsonrpc": "2.0", "id": 3, "method": "bad/sk-secret12345678901234567890"},
+    )
+    assert secret_method is not None
+    assert "sk-secret12345678901234567890" not in json.dumps(secret_method)
+
+    bad_notif = _rpc(
+        pf_err_server,
+        {"jsonrpc": "2.0", "method": "notifications/initialized", "params": [1, 2]},
+    )
+    assert bad_notif is None

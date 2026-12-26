@@ -10,6 +10,7 @@ from typing import Any, BinaryIO, TextIO
 
 from windup_gate.config import BuiltGate, GateConfig, build_gate
 from windup_gate.formatting import format_context_block
+from windup_gate.gate import Gate
 from windup_gate.policy import Policy
 from windup_gate.specialists.base import (
     LocalSpecialist,
@@ -42,11 +43,14 @@ SUPPORTED_PROTOCOL_VERSIONS = (
 )
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 MAX_MESSAGE_BYTES = 1024 * 1024
+MAX_BATCH_SIZE = 32
+MAX_CHANGED_FILES_ITEMS = 500
 
 JSONRPC_PARSE_ERROR = -32700
 JSONRPC_INVALID_REQUEST = -32600
 JSONRPC_METHOD_NOT_FOUND = -32601
 JSONRPC_INVALID_PARAMS = -32602
+JSONRPC_INTERNAL_ERROR = -32603
 
 READ_ONLY_ANNOTATIONS: dict[str, bool] = {
     "readOnlyHint": True,
@@ -99,7 +103,7 @@ def _redact_value(value: Any) -> Any:
     if isinstance(value, str):
         return _redact_secrets(value)
     if isinstance(value, dict):
-        return {str(k): _redact_value(v) for k, v in value.items()}
+        return {_redact_secrets(str(k)): _redact_value(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_redact_value(item) for item in value]
     return value
@@ -199,18 +203,30 @@ def _require_bool_arg(arguments: Mapping[str, Any], name: str, *, default: bool 
     return value
 
 
-def _require_str_list_arg(arguments: Mapping[str, Any], name: str) -> list[str] | None:
+def _require_str_list_arg(
+    arguments: Mapping[str, Any],
+    name: str,
+    *,
+    max_items: int = MAX_CHANGED_FILES_ITEMS,
+    max_total_chars: int | None = None,
+) -> list[str] | None:
     if name not in arguments or arguments[name] is None:
         return None
     value = arguments[name]
     if not isinstance(value, list):
         raise ValueError(f"Argument '{name}' must be a list of strings")
+    if len(value) > max_items:
+        raise ValueError("input_too_long")
     result: list[str] = []
+    total_chars = 0
     for item in value:
         if not isinstance(item, str) or not item.strip():
             raise ValueError(f"Argument '{name}' entries must be nonempty strings")
         if has_lone_surrogate(item) or "\0" in item:
             raise ValueError(f"Argument '{name}' entries must be valid UTF-8 without NUL bytes")
+        total_chars += len(item)
+        if max_total_chars is not None and total_chars > max_total_chars:
+            raise ValueError("input_too_long")
         result.append(item)
     return result
 
@@ -311,7 +327,12 @@ def _request_select_tests(server: "MCPServer", arguments: Mapping[str, Any]) -> 
     _reject_unknown_args(arguments, frozenset({"workspace", "changed_files"}))
     raw_ws = _optional_str_arg(arguments, "workspace", forbid_nul=True)
     workspace = server._resolve_workspace(raw_ws, required=True)
-    changed = _require_str_list_arg(arguments, "changed_files")
+    changed = _require_str_list_arg(
+        arguments,
+        "changed_files",
+        max_items=MAX_CHANGED_FILES_ITEMS,
+        max_total_chars=server.policy.max_chars,
+    )
     extra: dict[str, Any] = {} if changed is None else {"changed_files": changed}
     return Request(text="select_tests", workspace=workspace, extra=extra)
 
@@ -472,10 +493,25 @@ class MCPServer:
         include_coding_tools: bool = False,
         err_stream: TextIO | None = None,
     ) -> None:
-        self.built = built
-        self.policy: Policy = built.gate.policy
-        self.default_workspace = _validate_workspace_root(default_workspace)
         self.err_stream = sys.stderr if err_stream is None else err_stream
+        allowed_specialists: dict[str, LocalSpecialist] = {}
+        for label, specialist in built.gate.specialists.items():
+            if specialist.name in _DISALLOWED_MCP_SPECIALISTS:
+                self._log(
+                    f"Skipping specialist '{specialist.name}' in offline MCP mode "
+                    "(network/loopback helper is disabled for MCP)"
+                )
+                continue
+            allowed_specialists[label] = specialist
+        offline_gate = Gate(
+            built.gate.router,
+            built.gate.policy,
+            specialists=allowed_specialists,
+            telemetry=built.gate.telemetry,
+        )
+        self.built = BuiltGate(gate=offline_gate, router_error=built.router_error)
+        self.policy: Policy = offline_gate.policy
+        self.default_workspace = _validate_workspace_root(default_workspace)
         self._tools: dict[str, _ToolSpec] = {}
         self._register_tools(include_coding_tools=include_coding_tools)
 
@@ -591,7 +627,7 @@ class MCPServer:
                 "mode": outcome.mode,
                 "accepted": False,
                 "completed": False,
-                "reason": outcome.reason,
+                "reason": _redact_secrets(outcome.reason),
                 "model_version": outcome.model_version,
                 "latency_ms": outcome.latency_ms,
                 "result": None,
@@ -603,7 +639,7 @@ class MCPServer:
                 "mode": "solve",
                 "accepted": True,
                 "completed": True,
-                "reason": outcome.reason,
+                "reason": _redact_secrets(outcome.reason),
                 "model_version": outcome.model_version,
                 "latency_ms": outcome.latency_ms,
                 "result": _redact_value(dict(outcome.payload)),
@@ -617,7 +653,7 @@ class MCPServer:
             "mode": "enrich",
             "accepted": True,
             "completed": False,
-            "reason": outcome.reason,
+            "reason": _redact_secrets(outcome.reason),
             "model_version": outcome.model_version,
             "latency_ms": outcome.latency_ms,
             "result": None,
@@ -675,17 +711,24 @@ class MCPServer:
             requires_history=requires_history,
             workspace=workspace,
         )
-        decision = self.built.gate.analyze(request)
-        payload = serialize_decision(decision)
-        if decision.context:
-            payload["context"] = _serialize_redacted_context(decision.context)
-        if decision.result is not None:
-            payload["result"] = _redact_value(payload["result"])
-        if decision.error is not None:
-            payload["error"] = _redact_secrets(decision.error)
-        if include_block:
-            block = format_context_block(decision, redact_secrets=True)
-            payload["context_block"] = block or None
+        try:
+            decision = self.built.gate.analyze(request)
+            payload = serialize_decision(decision)
+            payload["reason"] = _redact_secrets(decision.reason)
+            if decision.context:
+                payload["context"] = _serialize_redacted_context(decision.context)
+            if decision.result is not None:
+                payload["result"] = _redact_value(payload["result"])
+            if decision.error is not None:
+                payload["error"] = _redact_secrets(decision.error)
+            if include_block:
+                block = format_context_block(decision, redact_secrets=True)
+                payload["context_block"] = block or None
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            self._log(
+                f"MCP gate_preflight failed ({type(exc).__name__}): {_redact_secrets(str(exc))}"
+            )
+            return {"error": _redact_secrets(str(exc))}, True
         return payload, False
 
     def _list_tools_result(self) -> dict[str, Any]:
@@ -762,6 +805,8 @@ class MCPServer:
             return _error_response(
                 request_id, JSONRPC_INVALID_REQUEST, "method must be a nonempty string"
             )
+        if is_notification:
+            return None
         raw_params = message.get("params")
         if raw_params is None:
             params: Mapping[str, Any] = {}
@@ -770,8 +815,6 @@ class MCPServer:
         else:
             return _error_response(request_id, JSONRPC_INVALID_PARAMS, "params must be an object")
 
-        if is_notification:
-            return None
         if method == "initialize":
             return _result_response(request_id, self._handle_initialize(params))
         if method == "ping":
@@ -787,6 +830,12 @@ class MCPServer:
             if not payload:
                 return _error_response(
                     None, JSONRPC_INVALID_REQUEST, "Batch request must not be empty"
+                )
+            if len(payload) > MAX_BATCH_SIZE:
+                return _error_response(
+                    None,
+                    JSONRPC_INVALID_REQUEST,
+                    f"Batch request exceeds maximum size of {MAX_BATCH_SIZE}",
                 )
             responses = [
                 reply for item in payload if (reply := self.handle_message(item)) is not None
@@ -809,14 +858,23 @@ class MCPServer:
             return _dumps_compact_json(
                 _error_response(None, JSONRPC_PARSE_ERROR, f"Parse error: {exc}")
             )
-        response = self.handle_payload(payload)
-        if response is None:
-            return None
-        return _dumps_compact_json(response)
+        try:
+            response = self.handle_payload(payload)
+            if response is None:
+                return None
+            return _dumps_compact_json(response)
+        except (ValueError, TypeError, OverflowError, RecursionError, RuntimeError, OSError) as exc:
+            self._log(f"MCP internal error ({type(exc).__name__}): {_redact_secrets(str(exc))}")
+            return _dumps_compact_json(
+                _error_response(None, JSONRPC_INTERNAL_ERROR, f"Internal error: {exc}")
+            )
 
     def _drain_oversized_line(self, reader: BinaryIO | TextIO) -> None:
         while True:
-            tail = reader.readline(MAX_MESSAGE_BYTES)
+            try:
+                tail = reader.readline(MAX_MESSAGE_BYTES)
+            except UnicodeDecodeError:
+                continue
             if (
                 not tail
                 or (isinstance(tail, bytes) and tail.endswith(b"\n"))
@@ -885,7 +943,7 @@ def _error_response(request_id: str | int | None, code: int, message: str) -> di
     return {
         "jsonrpc": "2.0",
         "id": request_id,
-        "error": {"code": code, "message": message},
+        "error": {"code": code, "message": _redact_secrets(message)},
     }
 
 
