@@ -1,6 +1,6 @@
 # WindUp Gate — tablica zadań
 
-Aktualizacja: 2026-12-25. Źródło prawdy o statusie i właścicielu pracy.
+Aktualizacja: 2026-12-26. Źródło prawdy o statusie i właścicielu pracy.
 
 Cel i granice systemu: [zakres projektu](docs/project-scope.md).
 Plan przebudowy v2 (Pre-Router przed LLM): [plan v2](plans/v2-prerouter-architecture.md).
@@ -20,68 +20,74 @@ Start nowej sesji: [instrukcja dla OpenCode](docs/opencode-handoff.md).
 
 | ID | Zadanie | Właściciel | Status |
 |---|---|---|---|
-| WG-051 | [Pomiar A/B: czy `ollama_helper` realnie odciąża duży model](docs/tasks.md#wg-051--pomiar-ab-czy-ollama_helper-realnie-odciąża-duży-model) | Mistral Vibe | w toku — skrypt pomiarowy `benchmarks/eval_ollama_helper.py` i raport A/B |
+| — | brak aktywnych zadań w toku | — | — |
 
-## Aktualny kierunek (pivot 2026-12-22)
+## Aktualny kierunek (pivot 2026-12-22 + korekta 2026-12-26)
 
 Zatrzymujemy szlifowanie obudowy (daemon, walidacje brzegowe, kolejne paczki bugów)
-i skupiamy się wyłącznie na dwóch rzeczach, które nadają projektowi sens:
+oraz dopieszczanie starej syntetycznej 5-klasowej taksonomii v1 (`WG-029`).
+Skupiamy się wyłącznie na spięciu w całość tego, co już działa, i sprawdzeniu na liczbach,
+czy projekt realnie oszczędza pracę dużemu LLM:
 
-1. **Prawdziwe dane** — własne prompty i realne zadania koderskie zamiast samych
-   danych syntetycznych (`data/curated/`).
-2. **Użyteczni specjaliści `enrich`** — deterministyczne, lokalne narzędzia z
-   [katalogu specjalistów](docs/research/07-specialist-catalog.md) (`repo_context`,
-   `search_code`, `select_tests`, `localize_error`, docelowo `anna-grep`), które
-   realnie zdejmują pracę z dużego LLM.
+1. **Spięcie specjalistów koderskich z użyciem** — dziś mamy 4 specjalistów koderskich
+   (`repo_context`, `search_code`, `select_tests`, `localize_error`), ale router zna
+   tylko starą 5-tkę etykiet v1 (`code_help`, `detect_language`, `other`, `summarize`,
+   `translate`) i `Gate` mapuje 1 specjalista = 1 etykieta, więc **nie da się włączyć
+   ich naraz**. Trzeba spiąć to routerem koderskim (`WG-052`) albo wystawić jako serwer
+   MCP (`WG-032`), gdzie narzędzie wybiera sam duży LLM.
+2. **Pomiary i prawdziwe dane** — zmierzyć obecnych specjalistów offline na zbiorze
+   `WG-046` (`WG-053`), uruchomić lokalnie `gate.toml` + telemetrię (`WG-045`), a
+   dopiero potem inwestować w kolejne elementy.
 
 ## Milestone M1: Lokalny test w codziennym kodowaniu
 
 Pierwszy moment, w którym `windup-gate` ma realną wartość przy codziennym kodowaniu
-(zanim powstaną `anna-grep` WG-022 i serwer MCP WG-032):
+(zanim powstanie `anna-grep` WG-022):
 
 - [x] Daemon `windup-gate serve`, klient `preflight` i szablon hooka `examples/windup-gate-preflight.sh` (WG-019, WG-020, WG-024, WG-028, WG-041).
-- [x] Specjaliści zmergowani na `main`: `tool_hints` (WG-026), `repo_context` (WG-030), `search_code` (WG-047), `select_tests` (WG-048), `ollama_helper` (WG-050 — domyślnie wyłączony do wyniku WG-051).
-- [ ] Pozostali specjaliści koderscy: `localize_error` (WG-049).
+- [x] Specjaliści zmergowani na `main`: `tool_hints` (WG-026), `repo_context` (WG-030), `search_code` (WG-047), `select_tests` (WG-048), `localize_error` (WG-049), `ollama_helper` (WG-050 — domyślnie wyłączony; pomiar WG-051 negatywny).
+- [ ] Spięcie wszystkich specjalistów koderskich w jednym uruchomieniu: router koderski / taksonomia v2 + `gate.toml.example` (WG-052) **albo** tryb serwera MCP (WG-032).
+- [ ] Pomiar lokalnej trafności zbudowanych specjalistów `enrich` na zbiorze WG-046 (WG-053) — bez kosztów zewnętrznego LLM.
 - [ ] Działający lokalny `gate.toml` + hook `UserPromptSubmit` z `--telemetry-log data/private/logs.jsonl` i start zbierania próbki realnych promptów (WG-045, min. 30–50 wpisów).
-- [ ] Pomiar, czy pomocniki realnie odciążają duży model: WG-051 (`ollama_helper` A/B) i WG-023 (benchmark end-to-end Gate vs bez Gate).
-
-Po M1: przetrenowanie routera na realnych etykietach z WG-045/WG-031 oraz opcjonalny tryb MCP (WG-032).
+- [ ] Pomiar end-to-end Gate vs bez Gate (WG-023) po pozytywnym wyniku lokalnym z WG-053.
 
 ## Gotowe do wzięcia
 
 Kolejność priorytetów (**1 zadanie = 1 PR**). Nie wymagają gotowego `anna-grep`.
 
-### Tor 1: Prawdziwe dane
+### Tor 1: Spięcie i weryfikacja wartości (najwyższy priorytet)
+
+| ID | Zadanie (1 PR) | Trudność | Kto / warunek startu |
+|---|---|---|---|
+| WG-052 | Router koderski (reguły strukturalne / taksonomia v2 dla `repo_context`, `search_code`, `select_tests`, `localize_error`) + aktualizacja `gate.toml.example` (karta do dopisania w `docs/tasks.md`) | 🟡 Średnie | **Bloker M1** — dziś pod `code_help` mieści się tylko 1 specjalista naraz; najpierw decyzja: hook z routerem koderskim czy MCP jako główny tryb |
+| WG-053 | Lokalny benchmark zbudowanych specjalistów `enrich` na zbiorze WG-046 (`recall@k`, `MRR`, rozmiar kontekstu, czas; karta do dopisania w `docs/tasks.md`) | 🟢 Łatwe | Po naprawieniu `tasks.jsonl:55` i zmergowaniu WG-046 |
+| WG-054 | Decyzja po negatywnym WG-051: usunięcie `ollama_helper` albo jawne zamrożenie jako eksperyment archiwalny | 🟢 Łatwe | Decyzja Macieja po zmergowaniu WG-051 |
+
+### Tor 2: Prawdziwe dane użytkownika
 
 | ID | Zadanie | Trudność | Kto / warunek startu |
 |---|---|---|---|
-| WG-045 | [Zebranie pierwszej próbki realnych promptów w `data/private/logs.jsonl`](docs/tasks.md#wg-045--zebranie-pierwszej-próbki-realnych-promptów) | 🟢 Łatwe | Maciej (włączenie `--telemetry-log` w codziennym użyciu; bez zmian w kodzie) |
-| WG-029 | [Przegląd `data/curated/` przez człowieka, ewentualny `curated-v2` i zamrożona ocena `test`](docs/tasks.md#wg-029--przegląd-datacurated-przez-człowieka-ewentualny-curated-v2-i-zamrożona-ocena-test) | 🟡 Średnie | Wymaga decyzji Macieja w [docs/data-review.md](docs/data-review.md) (12 pytań) |
-| WG-031 | [Pętla realnych danych `user-real-v1`: audyt redakcji, grupowanie i raport driftu](docs/tasks.md#wg-031--pętla-realnych-danych-user-real-v1-audyt-redakcji-grupowanie-i-raport-driftu) | 🔴 Trudne | Kod gotowy do startu; raport driftu czeka na WG-045 |
-
-### Tor 2: Specjaliści `enrich` (P0/P1 z katalogu)
-
-| ID | Zadanie (1 PR) | Trudność | Warunek startu |
-|---|---|---|---|
-| — | wszystkie bieżące zadania przeniesione do „W toku” lub „Gotowe” | — | — |
+| WG-045 | [Zebranie pierwszej próbki realnych promptów w `data/private/logs.jsonl`](docs/tasks.md#wg-045--zebranie-pierwszej-próbki-realnych-promptów) | 🟢 Łatwe | Maciej (utworzenie lokalnego `gate.toml` i włączenie `--telemetry-log` w codziennym użyciu; bez zmian w kodzie) |
+| WG-031 | [Pętla realnych danych `user-real-v1`: audyt redakcji, grupowanie i raport driftu](docs/tasks.md#wg-031--pętla-realnych-danych-user-real-v1-audyt-redakcji-grupowanie-i-raport-driftu) | 🔴 Trudne | Czeka na zebranie realnej próbki z WG-045 (nie buduj raportu driftu na 0 wpisach) |
 
 ## Backlog
 
 | ID | Zadanie | Trudność | Warunek startu / status |
 |---|---|---|---|
 | WG-022 | [Integracja adaptera `anna-grep` (`mode="enrich"`)](docs/tasks.md#wg-022--integracja-adaptera-anna-grep-modeenrich) | 🟡 Średnie | Czeka na stabilne API/CLI projektu `anna-grep` (w rozwoju) |
-| WG-023 | [Benchmark end-to-end: duży LLM z Gate vs bez Gate](docs/tasks.md#wg-023--benchmark-end-to-end-duży-llm-z-gate-anna-grep-vs-bez-gate) | 🔴 Trudne | Czeka na WG-046 oraz co najmniej jednego specjalistę z Toru 2 (nie musi czekać na `anna-grep`) |
+| WG-023 | [Benchmark end-to-end: duży LLM z Gate vs bez Gate](docs/tasks.md#wg-023--benchmark-end-to-end-duży-llm-z-gate-anna-grep-vs-bez-gate) | 🔴 Trudne | Po WG-053 i spięciu trybu użycia (WG-052 lub WG-032); nie musi czekać na `anna-grep` |
 | WG-014 | [Wielojęzyczne i wieloetykietowe intencje](docs/tasks.md#wg-014--wiele-języków-i-wiele-intencji) | 🟡 Średnie+ | **Wstrzymane**. [Propozycja](docs/wg-014-multilabel-proposal.md) zachowana; wrócimy, gdy realne logi z WG-045 pokażą potrzebę uruchamiania wielu specjalistów na jednym prompcie |
 
-## Niższy priorytet (obudowa i bugi z GitHub issues)
+## Niższy priorytet / wstrzymane (nie warto robić teraz)
 
-Zostawione na liście, ale **wstrzymane jako główny tor pracy** — nie blokują zbierania
-prawdziwych danych ani budowy specjalistów `enrich`.
+Zostawione na liście dla porządku, ale **wstrzymane** — nie blokują weryfikacji sensu
+projektu w codziennym kodowaniu.
 
-| ID | Paczka (1 PR) | Zgłoszenia | Trudność | Pliki |
+| ID | Paczka (1 PR) | Zgłoszenia / powód wstrzymania | Trudność | Pliki |
 |---|---|---|---|---|
-| WG-033 | CLI nie wywraca się (`UnicodeEncodeError`) na niesparowanym surogacie od daemona | WG-028 review | 🟢 Łatwe | `cli.py` |
-| WG-034 | Telemetria: bezpieczeństwo zapisu, redakcja i eksport logów | [#16](https://github.com/MoviaQ/windup-gate/issues/16), [#17](https://github.com/MoviaQ/windup-gate/issues/17), [#18](https://github.com/MoviaQ/windup-gate/issues/18), [#19](https://github.com/MoviaQ/windup-gate/issues/19), [#20](https://github.com/MoviaQ/windup-gate/issues/20) | 🔴 Trudne | `telemetry.py` |
+| WG-029 | [Przegląd syntetycznego `data/curated/` v1 i ewentualny `curated-v2`](docs/tasks.md#wg-029--przegląd-datacurated-przez-człowieka-ewentualny-curated-v2-i-zamrożona-ocena-test) | **Wstrzymane (2026-12-26):** dotyczy starej 5-klasowej taksonomii syntetycznej v1 (`translate`/`summarize` itd.), nie nowego toru narzędzi koderskich; lepiej przeznaczyć ten czas na WG-045 i WG-052 | 🟡 Średnie | `docs/data-review.md`, `data/curated-v2/` |
+| WG-033 | CLI nie wywraca się (`UnicodeEncodeError`) na niesparowanym surogacie od daemona | WG-028 review (częściowo domknięte w WG-036 — zweryfikować przed braniem) | 🟢 Łatwe | `cli.py` |
+| WG-034 | Telemetria: bezpieczeństwo zapisu, redakcja i eksport logów | [#16](https://github.com/MoviaQ/windup-gate/issues/16), [#17](https://github.com/MoviaQ/windup-gate/issues/17), [#18](https://github.com/MoviaQ/windup-gate/issues/18), [#19](https://github.com/MoviaQ/windup-gate/issues/19), [#20](https://github.com/MoviaQ/windup-gate/issues/20) + luka redakcji `/private/var/folders/.../pytest-of-<user>/` znaleziona w WG-051 | 🔴 Trudne | `telemetry.py` |
 | WG-035 | Gate: dokładny budżet kontekstu i bezpieczna granica błędów specjalistów | [#32](https://github.com/MoviaQ/windup-gate/issues/32), [#35](https://github.com/MoviaQ/windup-gate/issues/35) | 🔴 Trudne | `policy.py`, `gate.py`, `types.py` |
 
 ## Przegląd
@@ -89,14 +95,16 @@ prawdziwych danych ani budowy specjalistów `enrich`.
 | ID | Zadanie | Właściciel | Dowód |
 |---|---|---|---|
 | WG-032 | [Tryb serwera MCP (`windup-gate mcp`, stdio, read-only)](docs/tasks.md#wg-032--tryb-serwera-mcp-windup-gate-mcp-stdio-read-only) | Antigravity | [PR #67](https://github.com/MoviaQ/windup-gate/pull/67), gałąź `feat/wg-032-mcp-server`. Nowy `src/windup_gate/mcp_server.py` (`MCPServer`, `build_mcp_server`, czysty stdlib JSON-RPC 2.0 po `stdio`, obsługa batchy wg MCP `2025-03-26` z limitem `MAX_BATCH_SIZE=32`, bajtowy odczyt `sys.stdin.buffer` z odpornością na błędne UTF-8 → `-32700`, zero nowych zależności, zero sieci, logi wyłącznie na `stderr`) oraz neutralny `src/windup_gate/formatting.py` (`format_context_block` re-eksportowany w `cli.py`). Bez `--config` eksponuje `gate_preflight` + 4 deterministyczne narzędzia koderskie (`repo_context`, `search_code`, `select_tests`, `localize_error`); z `--config` eksponuje `gate_preflight` i włączonych offline specjalistów (usuwając `ollama_helper` także z `gate_preflight`), a z `--coding-tools` dokłada narzędzia koderskie. Wymuszony budżet `Policy`, limit `changed_files` (`max_chars` / 500 pozycji), redakcja sekretów (w tym kluczy słowników i błędów JSON-RPC), fail-closed ograniczenie `workspace` do `--workspace` (plus ochrona `repo_context` przed wyciekiem z nadrzędnego `.git`), ścisłe granice JSON i niezmiennik `completed=False` dla `enrich`/`assist`/`fallback`. Podkomenda `windup-gate mcp` w `cli.py`, opis i `.mcp.json` w `docs/integration-hooks.md`, kontrakt w `docs/opencode-handoff.md`, 14 testów w `tests/test_mcp_server.py`. Peer-pr-review (`t8h`): runda 1/3 DEFECTS 4 → poprawki (`fe36c02`) → runda 2/3 PASS; runda bezpieczeństwa (high risk): 5 defektów → poprawki i testy regresji. Sprawdzenia: `pytest -q --cov=windup_gate --cov-fail-under=80 --ignore=tests/test_hook_script.py` → 701 passed, 1 skipped, pokrycie 92,52% (`mcp_server.py` 87%, `formatting.py` 100%); `ruff check`, `ruff format --check`, `pyright`, `uv build --offline`, `scripts/ci_checks.py all` OK. Ograniczenia: `tests/test_hook_script.py` pominięte lokalnie (spacja w ścieżce `Wind-Up Systems`; przechodzi na CI Linux); test prawdziwych wag `windup-language-recog` pominięty; końcowy `test` modelu nieoceniany. |
-| WG-049 | Specjalista `localize_error` (`mode="enrich"`): parsowanie stack trace i wskazanie linii w repo | OpenCode | Gałąź `feat/wg-049-localize-error`. Nowy `specialists/localize_error.py` (`LocalizeErrorSpecialist`, `LocalizeErrorSettings`, `mode="enrich"`, read-only): ramki `File "...", line N, in ...` z `request.text`/`target_text`, tylko pliki w `request.workspace` (stdlib/`site-packages`, nieistniejące pliki, linie poza zakresem i uciekające symlinki odrzucane fail-closed), wrażliwe pliki przez filtry `workspace.py`, `ContextItem(kind="file_slice", source="localize_error", path, start_line, end_line, content)` z nazwą wyjątku i numerowanymi liniami ±5, redakcja sekretów; abstynencje `no_traceback`/`no_local_frames`. Rejestracja `localize_error` w `SPECIALIST_KINDS` (`config.py`), kontrakt w `docs/opencode-handoff.md`, testy w `tests/test_localize_error.py`. Sprawdzenia: `tests/test_localize_error.py tests/test_config.py` → 84 passed; pełny pytest → 673 passed, 1 skipped, 3 znane wcześniejsze błędy `tests/test_hook_script.py` (te same na `main`), pokrycie 93,19%; `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: regex wymaga ramek z `, line N, in ...` (bez ramek `SyntaxError` bez `in`); pliki większe niż `max_file_size_bytes` są pomijane; końcowy `test` nieoceniany. |
-| WG-026 | Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie | Claude Code | Gałąź `feat/wg-026-tool-hints` (draft PR). Nowy `specialists/tool_hints.py` (`ToolHintsSpecialist`: leniwe wczytanie katalogu, `ContextItem(kind="tool_hint", source="tool_hints")`, abstynencja `no_matching_tool`, błędy katalogu → `SpecialistRuntimeError`), `config.py` z rodzajem `tool_hints` (`catalog` wymagany i względny do `gate.toml`, `threshold`, `max_candidates`, klucze sprawdzane per rodzaj), budżet `Policy` liczy `content + source + path` (`context_item_chars`). Testy w `tests/test_tool_hints.py`. Sprawdzenia: 302 passed, 1 skipped (pokrycie 93%), `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: `score` to liczba dopasowanych słów kluczowych, nie prawdopodobieństwo; końcowy `test` nie był oceniany. |
-| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | PR #14. Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. Sprawdzenia: pytest z pokryciem, ruff, pyright, `uv build`, `scripts/ci_checks.py all`. |
-| WG-046 | Zbiór 80 realnych zadań koderskich do oceny `enrich` (lokalne pliki nieśledzone) | Antigravity | Lokalne nieśledzone pliki: `data/eval_enrich/tasks.jsonl` (80 zadań: po 20 dla `search`, `tests`, `error`, `overview`), `benchmarks/eval_enrich.py`, `tests/test_eval_enrich.py` (niezcommitowane na `main`). |
+| WG-051 | [Pomiar A/B: czy `ollama_helper` realnie odciąża duży model](docs/tasks.md#wg-051--pomiar-ab-czy-ollama_helper-realnie-odciąża-duży-model) | Mistral Vibe | Gałąź `feat/wg-051-ollama-helper-ab` (`7cc8553`), gotowe do PR/merge. Skrypt `benchmarks/eval_ollama_helper.py`, 13 testów w `tests/test_eval_ollama_helper.py`, raport [reports/ollama-helper-ab.md](reports/ollama-helper-ab.md). **Werdykt negatywny:** redukcja tokenów ~95,8%, ale zachowanie kluczowych faktów tylko 9,4% (najlepiej ~31% przy 1024 tokenach), halucynacje, echo wejścia i średni czas lokalny 29,4 s; domyślne limity produkcyjne (8000 znaków / 15 s) odrzucają wszystkie 10 dużych przypadków. `ollama_helper` pozostaje wyłączony domyślnie; los kodu w WG-054. |
+| WG-046 | Zbiór 300 realnych zadań koderskich do oceny `enrich` (lokalne pliki nieśledzone) | Antigravity | Lokalne nieśledzone pliki: `data/eval_enrich/tasks.jsonl` (300 zadań: 80 ręcznych + 220 wygenerowanych po 75 na `search`/`tests`/`error`/`overview`), `benchmarks/eval_enrich.py`, `tests/test_eval_enrich.py` (niezcommitowane). **Do naprawy przed PR:** `tasks.jsonl:55` ma nieaktualny zakres `src/windup_gate/specialists/intent.py:33-136` (plik ma 131 linii po WG-037), przez co `test_eval_enrich.py` obecnie nie przechodzi. |
 
 ## Gotowe
 
 | ID | Zadanie | Właściciel | Dowód |
+|---|---|---|---|
+| WG-049 | Specjalista `localize_error` (`mode="enrich"`): parsowanie stack trace i wskazanie linii w repo | OpenCode | [PR #65](https://github.com/MoviaQ/windup-gate/pull/65), zmergowany do `main` (`4a15def`). `specialists/localize_error.py` (`LocalizeErrorSpecialist`, `LocalizeErrorSettings`, read-only), rejestracja w `SPECIALIST_KINDS`, kontrakt w `docs/opencode-handoff.md`, testy w `tests/test_localize_error.py` (84 passed z `test_config.py`). Ograniczenia: regex wymaga ramek z `, line N, in ...` (bez `SyntaxError` bez `in`); końcowy `test` nieoceniany. |
+| WG-026 | Specjalista `tool_hints` (`mode="enrich"`) w rejestrze `Gate`, `gate.toml` i daemonie | Claude Code | [PR #15](https://github.com/MoviaQ/windup-gate/pull/15), zmergowany do `main` (`4425500`). `specialists/tool_hints.py` (`ToolHintsSpecialist`), rejestracja w `config.py`, budżet `context_item_chars` w `Policy`, testy w `tests/test_tool_hints.py`. Ograniczenia: `score` to liczba dopasowanych słów kluczowych, nie prawdopodobieństwo. |
+| WG-028 | Wzmocnienie daemona: token TCP, `--warmup` i test równoległości | Claude Code | [PR #14](https://github.com/MoviaQ/windup-gate/pull/14), zmergowany do `main` (`7b452f6`). Opcjonalny token Bearer dla TCP (`--auth-token-env`, fail-closed), `serve --warmup` w tle, test równoległych żądań. |
 |---|---|---|---|
 | WG-036 | Daemon i wire: granice JSON, UTF-8, liczb i gniazda Unix | Mistral Vibe | [PR #64](https://github.com/MoviaQ/windup-gate/pull/64), zmergowany do `main` (`b7a35f9`). Naprawiono issues: #21 (limit głębokości JSON `MAX_WIRE_JSON_DEPTH=100` + iteracyjny `_json_ready` obsługujący dataclass bez rekurencji `asdict`), #22 (`check_wire_json_no_surrogates` walidujący samotne surogaty UTF-16 w `extra`/`result` i CLI, bezpieczna serializacja z fallbackiem UTF-8), #23 (`flock` na pliku `.lock` serializujący check/unlink/bind gniazda Unix, plik nieusuwany w `server_close`), #33 (test regresji dla `OverflowError` w `_require_finite_number`). Peer-pr-review: runda 1/2 DEFECTS 4 → poprawki → runda 2/2 PASS (`61b5c05`). Testy: 658 passed, 1 skipped, 4 pre-existing błędy (niezwiązane). Pokrycie 93.58%, `ruff check`, `ruff format --check`, `pyright`, `uv build` OK. Ograniczenia: test wyścigu gniazda używa wątków w jednym procesie (flock działa też między procesami); końcowy `test` modelu nieoceniany. |
 | WG-000 | Plan nauki i wdrożenia | Codex | `plans/windup-gate-plan.md` |
@@ -138,7 +146,8 @@ prawdziwych danych ani budowy specjalistów `enrich`.
 
 ## Blokady
 
-- Brak rzeczywistych danych użytkownika. Przykłady demo i `data/curated/` są syntetyczne i służą uruchomieniu procesu; przegląd etykiet curated przez człowieka nadal oczekuje.
+- **Luka routera pod specjalistów koderskich (kluczowa):** mamy 4 specjalistów koderskich (`repo_context`, `search_code`, `select_tests`, `localize_error`), ale obecny router i modele znają wyłącznie starą 5-tkę klas v1 (`code_help`, `detect_language`, `other`, `summarize`, `translate`). Ponieważ `Gate` mapuje 1 specjalista = 1 etykieta z `router.labels`, nie da się dziś uruchomić wszystkich specjalistów koderskich naraz (rozwiązanie: WG-052 lub WG-032).
+- Brak rzeczywistych danych użytkownika: `gate.toml` i `data/private/` nie istnieją jeszcze lokalnie (`0` realnych promptów). Przykłady `data/demo/` i `data/curated/` są w 100% syntetyczne.
 - Lokalna identyfikacja języka wymaga jawnego skonfigurowania źródeł i wag istniejącego detektora; setup w README.
 - Model demo nie spełnia docelowej jakości: macro-F1 0,6976, zaakceptowane 2/20, poprawne 1/2. Wysokie score może być błędne.
 
@@ -164,3 +173,4 @@ prawdziwych danych ani budowy specjalistów `enrich`.
 - 2026-12-21: Dodano sekcję „Błędy z GitHub issues” z 27 otwartymi zgłoszeniami `bug` pogrupowanymi w 11 paczek PR (kody WG-034–WG-044). Tylko dokumentacja (`KANBAN.md`); kod, dane i wagi bez zmian.
 - 2026-12-21: Zmergowano przez squash PR #48–#52 (WG-040–WG-044: `7d530f5`, `aea649e`, `a2b7041`, `6a20db8`, `5615f4a`, CI 5/5 zielone na każdym PR) i przeniesiono je w `KANBAN.md` z „Przegląd” do „Gotowe”. Tylko dokumentacja; kod, dane i wagi bez zmian.
 - 2026-12-22: Przeniesiono WG-027 z „Przegląd” do „Gotowe” po scaleniu PR #13 (`c41726e`); usunięto nieaktualny wpis z „Przegląd”. Tylko dokumentacja (`KANBAN.md`).
+- 2026-12-26: Przegląd projektu i porządki w `KANBAN.md` (Antigravity). Przeniesiono zmergowane WG-026, WG-028 i WG-049 do „Gotowe”, zaktualizowano status WG-051 (wynik A/B negatywny) i WG-046 (300 zadań, 1 nieaktualny zakres linii w `tasks.jsonl:55`), wstrzymano syntetyczne WG-029, dodano brakujące zadania WG-052 (router koderski / spięcie specjalistów), WG-053 (lokalny benchmark na WG-046) i WG-054 (decyzja po negatywnym WG-051). Tylko `KANBAN.md`; kod, dane i wagi bez zmian.
